@@ -84,7 +84,17 @@ class AssetService(
         val repoListings = coroutineScope {
             repos.map { repo ->
                 async {
-                    val asset = repo.getAsset(assetPath) ?: run {
+                    val asset = try {
+                        repo.getAsset(assetPath)
+                    } catch (e: Throwable) {
+                        if (e is CancellationException) {
+                            throw e
+                        }
+
+                        logger.error("AssetService::getListing failed to request asset {} from repo {}", assetPath, repo, e)
+
+                        return@async null
+                    } ?: run {
                         logger.debug("AssetService::getListing didn't find asset {} in repo {}", assetPath, repo)
                         return@async null
                     }
@@ -145,7 +155,17 @@ class AssetService(
         var assetsFound = false
 
         for (repo in repos) {
-            val asset = repo.getAsset(path) ?: run {
+            val asset = try {
+                repo.getAsset(path)
+            } catch (e: Throwable) {
+                if (e is CancellationException) {
+                    throw e
+                }
+
+                logger.error("AssetService::resolveAsset failed to request asset {} from repo {}", path, repo, e)
+
+                continue
+            } ?: run {
                 logger.debug("AssetService::resolveAsset didn't find asset {} in repo {}", path, repo)
                 continue
             }
