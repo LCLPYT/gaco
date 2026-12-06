@@ -20,9 +20,9 @@ class AssetService(
 ) {
 
     /**
-     * Open an input stream to a file of a versioned asset.
+     * Open an input stream to a file of an asset.
      * @param asset The asset path, without the asset version and without the target file.
-     * @param file The file to open within the asset version.
+     * @param file The file to open within the resolved asset.
      * @return An input stream with the assets file content or an error result if no asset could be found.
      */
     suspend fun get(asset: String, file: String): AssetFetchResult {
@@ -49,13 +49,16 @@ class AssetService(
     }
 
     /**
-     * Get a URI pointing at a file content of a versioned asset.
+     * Get a URI pointing at file content of an asset.
      * Useful, if the asset content is not consumed immediately, as a URI holds no open connection.
+     *
+     * **Note**: A version of an asset is assumed to be identical between all repos that host it (asset versions are immutable).
+     *
      * @param asset The asset path, without the asset version and without the target file.
      * @param file The file to open within the asset version.
      * @return A URI pointing to the asset file content or an error result if no asset could be found.
      */
-    suspend fun getUri(asset: String, file: String): AssetFetchUriResult {  // TODO return lazy iterable instead (only the consumer can determine if the URL has content)
+    suspend fun getUri(asset: String, file: String): AssetFetchUriResult {
         logger.debug("AssetService::getUri {} {}", asset, file)
 
         val resolved = when (val res = resolveAsset(asset)) {
@@ -75,61 +78,17 @@ class AssetService(
 
     suspend fun getListing(assetPath: String): ResolvedListing {
         logger.debug("AssetService::getListing {}", assetPath)
-
-        data class RepoListing(
-            val listing: AssetListing,
-            val repo: AssetRepo,
-        )
-
+        
+        // fetch listing from every repo in parallel
         val repoListings = coroutineScope {
             repos.map { repo ->
                 async {
-                    val asset = try {
-                        repo.getAsset(assetPath)
-                    } catch (e: Throwable) {
-                        if (e is CancellationException) {
-                            throw e
-                        }
-
-                        logger.error("AssetService::getListing failed to request asset {} from repo {}", assetPath, repo, e)
-
-                        return@async null
-                    } ?: run {
-                        logger.debug("AssetService::getListing didn't find asset {} in repo {}", assetPath, repo)
-                        return@async null
-                    }
-
-                    logger.debug("AssetService::getListing found asset {} in repo {}", assetPath, repo)
-
-                    val version = pickAssetVersion(asset, assetPath) ?: run {
-                        logger.debug("AssetService::getListing no compatible versions found for asset {} in repo {}", asset, repo)
-                        return@async null
-                    }
-
-                    logger.debug("AssetService::getListing picked {} version {}", asset, version.id)
-
-                    val path = ResolvedAsset.buildFilePath(
-                        assetPath = assetPath,
-                        version = version.id,
-                        file = "index.yml",
-                    )
-
-                    val listing = withContext(Dispatchers.IO) {
-                        repo.getFile(path)?.use {
-                            Yaml.default.decodeFromStream<AssetListing>(it)
-                        }
-                    } ?: run {
-                        logger.debug("AssetService::getListing listing file {} not found in repo {}", path, repo)
-                        return@async null
-                    }
-
-                    logger.debug("AssetService::getListing fetched listing {} from repo {}: {}", assetPath, repo, listing)
-
-                    RepoListing(listing, repo)
+                    getListingFromRepo(repo, assetPath)
                 }
             }.awaitAll().filterNotNull()
         }
 
+        // now merge list among repos, with dedup
         val resolved = repoListings.flatMap { repoListing ->
             repoListing.listing.items.map {
                 ResolvedListingItem(
@@ -151,70 +110,128 @@ class AssetService(
     private suspend fun resolveAsset(path: String): AssetResolveResult {
         logger.debug("AssetService::resolveAsset {}", path)
 
-        var resolved: ResolvedAsset? = null
-        var assetsFound = false
-
-        for (repo in repos) {
-            val asset = try {
-                repo.getAsset(path)
-            } catch (e: Throwable) {
-                if (e is CancellationException) {
-                    throw e
+        // for each repo, fetch the latest compatible asset in parallel
+        val assetResults = coroutineScope {
+            repos.map { repo ->
+                async {
+                    resolveAssetFromRepo(repo, path)
                 }
+            }.awaitAll()
+        }
 
-                logger.error("AssetService::resolveAsset failed to request asset {} from repo {}", path, repo, e)
+        val resolvedAssets = assetResults.filterIsInstance<RepoAssetResult.Success>().map { it.resolved }
 
-                continue
-            } ?: run {
-                logger.debug("AssetService::resolveAsset didn't find asset {} in repo {}", path, repo)
-                continue
+        if (resolvedAssets.isEmpty()) {
+            val noneCompatible = assetResults.any { it == RepoAssetResult.NoCompatibleVersionFound }
+
+            return when {
+                noneCompatible -> AssetResolveResult.NoCompatibleVersionFound
+                else -> AssetResolveResult.AssetNotFound
+            }
+        }
+
+        // now pick latest asset among all repos
+        val versionComparator = versionComparator(resolvedAssets.map { it.version }, logger)
+            ?: throw IllegalStateException("Impossible state: Expected a version comparator for non empty version list")
+
+        val latestAsset = resolvedAssets.maxWith { x, y ->
+            versionComparator.compare(x.version, y.version)
+        }
+
+        return AssetResolveResult.Success(latestAsset)
+    }
+
+    private suspend fun resolveAssetFromRepo(
+        repo: AssetRepo,
+        path: String
+    ): RepoAssetResult {
+        val asset = try {
+            repo.getAsset(path)
+        } catch (e: Throwable) {
+            if (e is CancellationException) {
+                throw e
             }
 
-            logger.debug("AssetService::resolveAsset found asset {} in repo {}", path, repo)
+            logger.error("AssetService::resolveAsset failed to request asset {} from repo {}", path, repo, e)
 
-            assetsFound = true
+            return RepoAssetResult.AssetNotFound
+        } ?: run {
+            logger.debug("AssetService::resolveAsset didn't find asset {} in repo {}", path, repo)
+            return RepoAssetResult.AssetNotFound
+        }
 
-            val version = pickAssetVersion(asset, path) ?: run {
-                logger.debug("AssetService::resolveAsset no compatible versions found for asset {} in repo {}", asset, repo)
-                continue
-            }
+        logger.debug("AssetService::resolveAsset found asset {} in repo {}", path, repo)
 
-            resolved = ResolvedAsset(
+        val version = pickAssetVersion(asset, path) ?: run {
+            logger.debug("AssetService::resolveAsset no compatible versions found for asset {} in repo {}", asset, repo)
+            return RepoAssetResult.NoCompatibleVersionFound
+        }
+
+        return RepoAssetResult.Success(
+            ResolvedAsset(
                 path = path,
                 version = version,
                 repo = repo,
             )
-
-            break
-        }
-
-        return when {
-            resolved != null -> AssetResolveResult.Success(resolved)
-            assetsFound -> AssetResolveResult.NoCompatibleVersionFound
-            else -> AssetResolveResult.AssetNotFound
-        }
+        )
     }
-    
-    private fun pickAssetVersion(asset: Asset, assetPath: String): AssetVersion? {
-        logger.debug("AssetService::pickAssetVersion {} {}", assetPath, asset)
 
-        if (asset.versions.isEmpty()) {
-            logger.debug("AssetService::pickAssetVersion no versions configured for asset {}", assetPath)
+    private suspend fun getListingFromRepo(
+        repo: AssetRepo,
+        assetPath: String,
+    ): RepoListing? {
+        val asset = try {
+            repo.getAsset(assetPath)
+        } catch (e: Throwable) {
+            if (e is CancellationException) {
+                throw e
+            }
+
+            logger.error("AssetService::getListing failed to request asset {} from repo {}", assetPath, repo, e)
+
+            return null
+        } ?: run {
+            logger.debug("AssetService::getListing didn't find asset {} in repo {}", assetPath, repo)
             return null
         }
 
-        val versioningScheme = detectVersioningScheme(asset)
-            ?: throw IllegalStateException("impossible state")
+        logger.debug("AssetService::getListing found asset {} in repo {}", assetPath, repo)
 
-        logger.debug("AssetService::pickAssetVersion detected versioning scheme {}", versioningScheme)
-
-        val versionComparator = Comparator<AssetVersion> { x, y ->
-            versioningScheme.compareRaw(y.id, x.id)  // descending
+        val version = pickAssetVersion(asset, assetPath) ?: run {
+            logger.debug("AssetService::getListing no compatible versions found for asset {} in repo {}", asset, repo)
+            return null
         }
+
+        logger.debug("AssetService::getListing picked {} version {}", asset, version.id)
+
+        val path = ResolvedAsset.buildFilePath(
+            assetPath = assetPath,
+            version = version.id,
+            file = "index.yml",
+        )
+
+        val listing = withContext(Dispatchers.IO) {
+            repo.getFile(path)?.use {
+                Yaml.default.decodeFromStream<AssetListing>(it)
+            }
+        } ?: run {
+            logger.debug("AssetService::getListing listing file {} not found in repo {}", path, repo)
+            return null
+        }
+
+        logger.debug("AssetService::getListing fetched listing {} from repo {}: {}", assetPath, repo, listing)
+
+        return RepoListing(listing, repo)
+    }
+
+    private fun pickAssetVersion(asset: Asset, assetPath: String): AssetVersion? {
+        logger.debug("AssetService::pickAssetVersion {} {}", assetPath, asset)
+
+        val versionComparator = versionComparator(asset.versions, logger) ?: return null
 
         return asset.versions
             .filter { version ->
-                assetConstraintsMatch(version).also { match ->
+                assetVersionConstraintsMatch(version).also { match ->
                     logger.debug("AssetService::pickAssetVersion constraints ${if (match) "" else "don't "}match for asset {} version {}", assetPath, version)
                 }
             }
@@ -222,15 +239,31 @@ class AssetService(
             .firstOrNull()
     }
     
-    private fun assetConstraintsMatch(version: AssetVersion): Boolean {
+    private fun assetVersionConstraintsMatch(version: AssetVersion): Boolean {
         // TODO("eval depends")
         return true
     }
 }
 
-private fun detectVersioningScheme(asset: Asset): VersioningScheme<out Any>? {
+fun versionComparator(versions: List<AssetVersion>, logger: Logger): Comparator<AssetVersion>? {
+    if (versions.isEmpty()) {
+        logger.debug("AssetService::pickAssetVersion no versions given")
+        return null
+    }
+
+    val versioningScheme = detectVersioningScheme(versions)
+        ?: throw IllegalStateException("Impossible state: Expected a versioning scheme for non empty version list")
+
+    logger.debug("AssetService::pickAssetVersion detected versioning scheme {}", versioningScheme)
+
+    return { x, y ->
+        versioningScheme.compareRaw(y.id, x.id)  // descending
+    }
+}
+
+fun detectVersioningScheme(versions: Iterable<AssetVersion>): VersioningScheme<out Any>? {
     // ensure consistent versioning scheme
-    return asset.versions.fold(null) { prev, version ->
+    return versions.fold(null) { prev, version ->
         val scheme = VersioningScheme.detect(version.id)
             ?: throw IllegalStateException("Unsupported version format: ${version.id}")
 
@@ -259,4 +292,15 @@ private sealed interface AssetResolveResult {
     data class Success(val resolved: ResolvedAsset) : AssetResolveResult
     object AssetNotFound : AssetResolveResult
     object NoCompatibleVersionFound : AssetResolveResult
+}
+
+private data class RepoListing(
+    val listing: AssetListing,
+    val repo: AssetRepo,
+)
+
+private sealed interface RepoAssetResult {
+    data class Success(val resolved: ResolvedAsset) : RepoAssetResult
+    object AssetNotFound : RepoAssetResult
+    object NoCompatibleVersionFound : RepoAssetResult
 }
