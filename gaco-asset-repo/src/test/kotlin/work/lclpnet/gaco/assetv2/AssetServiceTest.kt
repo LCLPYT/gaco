@@ -11,7 +11,6 @@ import org.slf4j.LoggerFactory
 import work.lclpnet.gaco.assetv2.resolved.ListingItem
 import work.lclpnet.gaco.assetv2.resolved.ResolvedListing
 import work.lclpnet.gaco.assetv2.resolved.ResolvedListingItem
-import work.lclpnet.gaco.assetv2.transport.PathRepoTransport
 import java.io.IOException
 import java.io.InputStream
 import java.net.URI
@@ -57,8 +56,7 @@ class AssetServiceTest {
 
     @Test
     fun minimal_spleef_getListing() = runTest {
-        val transport = PathRepoTransport(minimalRoot, logger)
-        val repo = AssetRepo(transport, logger)
+        val repo = repo(minimalRoot)
         val service = AssetService(repos = listOf(repo), logger = logger)
 
         val res = service.getListing("maps/spleef")
@@ -416,7 +414,7 @@ class AssetServiceTest {
         assertEquals(expected, res)
     }
 
-    private fun repo(root: Path) = AssetRepo(PathRepoTransport(root, logger), logger)
+    private fun repo(root: Path) = AssetRepo(UriRepoTransport(root.toUri(), logger), logger)
 
     private fun unreachableRepo() = AssetRepo(UnreachableRepoTransport(), logger)
 
