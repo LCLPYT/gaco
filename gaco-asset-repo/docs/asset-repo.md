@@ -140,3 +140,22 @@ The artifact version list files `asset.yml` are mutable, so they should be cache
 
 Repositories accessed via HTTP can optionally add Cache-Control HTTP headers in order to control the TTL and caching strategy.
 Clients are free to utilize or ignore these headers.
+See RFC 9111.
+
+### Recommendation
+Store asset files of versioned files indefinitely.
+Each repo needs an individual local cache, because of listing files (each repo may have its own version).
+For asset.yml manifest files, store a sidecar file that tracks: fetchedAt, etag, lastModified, maxAge.
+If an asset.yml has expired according to sidecar metadata, send GET with If-None-Match / If-Modified-Since headers.
+
+- 304: reset fetchedAt and serve the cached copy
+- 200: replace the file and its sidecar
+- 404: drop the cache entry and return null
+- Network error or 5xx: serve the stale copy (offline mode)
+
+This requires no specifics from the file server, though the file server should ideally support If-Modified-Since and send date and lastmodified headers.
+
+Optionally, if the server supports it, default cache settings can be set:
+- Version paths: Cache-Control: public, max-age=31536000, immutable (or private for private repos)
+- asset.yml: Cache-Control: max-age=3600 (or no-cache), including a content-hash ETag
+- 
