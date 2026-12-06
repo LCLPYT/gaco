@@ -1,7 +1,6 @@
-package work.lclpnet.gaco.assetv2.transport
+package work.lclpnet.gaco.assetv2
 
 import org.slf4j.Logger
-import work.lclpnet.gaco.assetv2.RepoTransport
 import java.io.IOException
 import java.io.InputStream
 import java.net.URI
@@ -65,12 +64,18 @@ class UriRepoTransport(
 
             val response = httpClient.send(request, HttpResponse.BodyHandlers.ofInputStream())
 
-            if (response.statusCode() !in 200..299) {
-                response.body().close()
-                throw IOException("HTTP ${response.statusCode()} for $uri")
-            }
+            when (response.statusCode()) {
+                in 200..299 -> {
+                    response.body()
+                }
 
-            response.body()
+                404 -> null
+
+                else -> {
+                    response.body().close()
+                    throw IOException("HTTP ${response.statusCode()} for $uri")
+                }
+            }
         }
 
         else -> uri.toURL().openStream()

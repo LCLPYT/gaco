@@ -1,4 +1,4 @@
-package work.lclpnet.gaco.assetv2.transport
+package work.lclpnet.gaco.assetv2
 
 import com.sun.net.httpserver.HttpServer
 import com.sun.net.httpserver.SimpleFileServer
