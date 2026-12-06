@@ -235,7 +235,7 @@ class AssetService(
                     logger.debug("AssetService::pickAssetVersion constraints ${if (match) "" else "don't "}match for asset {} version {}", assetPath, version)
                 }
             }
-            .sortedWith(versionComparator)
+            .sortedWith(versionComparator.reversed())  // latest first
             .firstOrNull()
     }
     
@@ -245,6 +245,10 @@ class AssetService(
     }
 }
 
+/**
+ * Returns a comparator that orders asset versions in ascending order.
+ * This supports different versioning schemes; the correct versioning scheme is computed beforehand.
+ */
 fun versionComparator(versions: List<AssetVersion>, logger: Logger): Comparator<AssetVersion>? {
     if (versions.isEmpty()) {
         logger.debug("AssetService::pickAssetVersion no versions given")
@@ -257,7 +261,7 @@ fun versionComparator(versions: List<AssetVersion>, logger: Logger): Comparator<
     logger.debug("AssetService::pickAssetVersion detected versioning scheme {}", versioningScheme)
 
     return { x, y ->
-        versioningScheme.compareRaw(y.id, x.id)  // descending
+        versioningScheme.compareRaw(x.id, y.id)
     }
 }
 

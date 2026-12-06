@@ -49,9 +49,9 @@ class AssetServiceTest {
             fail("Expected success")
         }
 
-        val expected = "file://${minimalRoot.absolute()}/maps/spleef/arena/@2/map.txt"
+        val expected = uriOf(minimalRoot.absolute(), "maps/spleef/arena/@2/map.txt")
 
-        assertEquals(expected, res.uri.toString())
+        assertEquals(expected, res.uri)
     }
 
     @Test
@@ -196,6 +196,26 @@ class AssetServiceTest {
 
         val minimalFirst = service(minimal, advanced).getUri("maps/parkour/jungle", "map.txt")
         assertEquals(uriOf(minimalRoot, "maps/parkour/jungle/@1/map.txt"), minimalFirst.uri())
+    }
+
+    @Test
+    fun multiRepo_get_latestVersionAmongReposIsPicked() = runTest {
+        // "maps/parkour/canyon": minimal (first, higher priority) only has v1, advanced (second) has v1 and v2.
+        // the latest version is determined among all repos, so v2 from advanced must be picked.
+        val service = service(repo(minimalRoot), repo(advancedRoot))
+
+        val res = service.get("maps/parkour/canyon", "map.txt")
+
+        assertEquals("This is map 'canyon', version 2 (advanced repo)", res.readText())
+    }
+
+    @Test
+    fun multiRepo_getUri_latestVersionAmongReposIsPicked() = runTest {
+        val service = service(repo(minimalRoot), repo(advancedRoot))
+
+        val res = service.getUri("maps/parkour/canyon", "map.txt")
+
+        assertEquals(uriOf(advancedRoot, "maps/parkour/canyon/@2/map.txt"), res.uri())
     }
 
     @Test
