@@ -11,6 +11,7 @@ import org.slf4j.LoggerFactory
 import work.lclpnet.gaco.assetv2.resolved.ListingItem
 import work.lclpnet.gaco.assetv2.resolved.ResolvedListing
 import work.lclpnet.gaco.assetv2.resolved.ResolvedListingItem
+import work.lclpnet.gaco.assetv2.transport.PathRepoTransport
 import java.io.IOException
 import java.io.InputStream
 import java.net.URI
@@ -414,10 +415,6 @@ class AssetServiceTest {
 
         assertEquals(expected, res)
     }
-
-    // ---------------------------------------------------------------------------------------------
-    // helpers
-    // ---------------------------------------------------------------------------------------------
 
     private fun repo(root: Path) = AssetRepo(PathRepoTransport(root, logger), logger)
 

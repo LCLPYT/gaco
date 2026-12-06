@@ -55,7 +55,7 @@ class AssetService(
      * @param file The file to open within the asset version.
      * @return A URI pointing to the asset file content or an error result if no asset could be found.
      */
-    suspend fun getUri(asset: String, file: String): AssetFetchUriResult {
+    suspend fun getUri(asset: String, file: String): AssetFetchUriResult {  // TODO return lazy iterable instead (only the consumer can determine if the URL has content)
         logger.debug("AssetService::getUri {} {}", asset, file)
 
         val resolved = when (val res = resolveAsset(asset)) {
@@ -115,7 +115,7 @@ class AssetService(
                     )
 
                     val listing = withContext(Dispatchers.IO) {
-                        repo.getFile(path)?.let {
+                        repo.getFile(path)?.use {
                             Yaml.default.decodeFromStream<AssetListing>(it)
                         }
                     } ?: run {

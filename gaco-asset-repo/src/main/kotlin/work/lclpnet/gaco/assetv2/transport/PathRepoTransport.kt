@@ -1,6 +1,7 @@
-package work.lclpnet.gaco.assetv2
+package work.lclpnet.gaco.assetv2.transport
 
 import org.slf4j.Logger
+import work.lclpnet.gaco.assetv2.RepoTransport
 import java.io.InputStream
 import java.net.URI
 import java.nio.file.NoSuchFileException
