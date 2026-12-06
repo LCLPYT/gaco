@@ -20,7 +20,7 @@ class AssetRepo(
         logger.debug("{}::getAsset {}", this, path)
 
         return withContext(Dispatchers.IO) {
-            transport.getFile("$path/asset.yml")?.let {
+            transport.getFile("$path/asset.yml")?.use {
                 Yaml.default.decodeFromStream<Asset>(it)
             }
         }
