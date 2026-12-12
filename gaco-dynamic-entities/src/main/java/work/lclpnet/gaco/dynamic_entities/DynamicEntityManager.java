@@ -12,7 +12,6 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.core.SectionPos;
-import net.minecraft.util.Mth;
 import net.minecraft.world.phys.Vec3;
 import work.lclpnet.kibu.hook.HookRegistrar;
 import work.lclpnet.kibu.scheduler.api.TaskScheduler;
@@ -131,7 +130,7 @@ public class DynamicEntityManager {
     }
 
     private int getViewDistance(ServerPlayer player) {
-        return Mth.clamp(player.requestedViewDistance(), 2, serverViewDistance);
+        return Math.clamp(player.requestedViewDistance(), 2, serverViewDistance);
     }
 
     // see ServerChunkLoadingManager
