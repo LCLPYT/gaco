@@ -80,12 +80,6 @@ class UriRepoTransport(
         return openStream(path, uri)
     }
 
-    override suspend fun getUri(path: String): URI {
-        logger.debug("{}::getUri {}", this, path)
-
-        return root.resolve(path)
-    }
-
     override fun toString(): String {
         return "UriRepoTransport{root=${root.redacted}}"
     }

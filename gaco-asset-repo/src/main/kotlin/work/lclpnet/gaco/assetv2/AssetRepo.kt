@@ -7,7 +7,6 @@ import kotlinx.coroutines.withContext
 import org.slf4j.Logger
 import work.lclpnet.gaco.assetv2.model.Asset
 import java.io.InputStream
-import java.net.URI
 
 class AssetRepo(
     val transport: RepoTransport,
@@ -30,12 +29,6 @@ class AssetRepo(
         logger.debug("{}::getFile {}", this, path)
 
         return transport.getFile(path)
-    }
-
-    suspend fun getUri(path: String): URI {
-        logger.debug("{}::getUri {}", this, path)
-
-        return transport.getUri(path)
     }
 
     override fun toString(): String {

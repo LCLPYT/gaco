@@ -68,18 +68,8 @@ class UriRepoTransportTest {
     }
 
     @Test
-    fun getUri_http() = runTest {
-        assertEquals("http://127.0.0.1:${server.address.port}/sub/file.txt", transport(httpRoot).getUri("sub/file.txt").toString())
-    }
-
-    @Test
-    fun getUri_http_rootWithoutTrailingSlash() = runTest {
-        val root = URI("http://example.com/repo")
-        assertEquals(URI("http://example.com/repo/sub/file.txt"), transport(root).getUri("sub/file.txt"))
-    }
-
-    @Test
-    fun getUri_file() = runTest {
-        assertEquals(dir.resolve("sub/file.txt").toUri(), transport(dir.toUri()).getUri("sub/file.txt"))
+    fun root_withoutTrailingSlash_slashAdded() {
+        assertEquals(URI("http://example.com/repo/"), transport(URI("http://example.com/repo")).root)
+        assertEquals(URI("http://example.com/repo/"), transport(URI("http://example.com/repo/")).root)
     }
 }

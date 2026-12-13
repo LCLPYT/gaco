@@ -5,7 +5,6 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
-import org.junit.jupiter.api.fail
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 import work.lclpnet.gaco.assetv2.resolved.ListingItem
@@ -13,9 +12,7 @@ import work.lclpnet.gaco.assetv2.resolved.ResolvedListing
 import work.lclpnet.gaco.assetv2.resolved.ResolvedListingItem
 import java.io.IOException
 import java.io.InputStream
-import java.net.URI
 import java.nio.file.Path
-import kotlin.io.path.absolute
 
 class AssetServiceTest {
 
@@ -34,24 +31,6 @@ class AssetServiceTest {
         )
 
         assertEquals("This is map 'arena', version 2", res.readText())
-    }
-
-    @Test
-    fun minimal_arena_getUri() = runTest {
-        val service = service(repo(minimalRoot))
-
-        val res = service.getUri(
-            asset = "maps/spleef/arena",
-            file = "map.txt",
-        )
-
-        if (res !is AssetFetchUriResult.Success) {
-            fail("Expected success")
-        }
-
-        val expected = uriOf(minimalRoot.absolute(), "maps/spleef/arena/@2/map.txt")
-
-        assertEquals(expected, res.uri)
     }
 
     @Test
@@ -126,15 +105,6 @@ class AssetServiceTest {
     }
 
     @Test
-    fun missingAsset_getUri_assetNotFound() = runTest {
-        val service = service(repo(minimalRoot))
-
-        val res = service.getUri("maps/spleef/does_not_exist", "map.txt")
-
-        assertSame(AssetFetchUriResult.AssetNotFound, res)
-    }
-
-    @Test
     fun missingFile_get_fileNotFound() = runTest {
         // asset.yml and the version directory exist, but the requested file does not
         val service = service(repo(minimalRoot))
@@ -188,18 +158,6 @@ class AssetServiceTest {
     }
 
     @Test
-    fun multiRepo_getUri_firstRepoHasPriority() = runTest {
-        val advanced = repo(advancedRoot)
-        val minimal = repo(minimalRoot)
-
-        val advancedFirst = service(advanced, minimal).getUri("maps/parkour/jungle", "map.txt")
-        assertEquals(uriOf(advancedRoot, "maps/parkour/jungle/@1/map.txt"), advancedFirst.uri())
-
-        val minimalFirst = service(minimal, advanced).getUri("maps/parkour/jungle", "map.txt")
-        assertEquals(uriOf(minimalRoot, "maps/parkour/jungle/@1/map.txt"), minimalFirst.uri())
-    }
-
-    @Test
     fun multiRepo_get_latestVersionAmongReposIsPicked() = runTest {
         // "maps/parkour/canyon": minimal (first, higher priority) only has v1, advanced (second) has v1 and v2.
         // the latest version is determined among all repos, so v2 from advanced must be picked.
@@ -208,15 +166,6 @@ class AssetServiceTest {
         val res = service.get("maps/parkour/canyon", "map.txt")
 
         assertEquals("This is map 'canyon', version 2 (advanced repo)", res.readText())
-    }
-
-    @Test
-    fun multiRepo_getUri_latestVersionAmongReposIsPicked() = runTest {
-        val service = service(repo(minimalRoot), repo(advancedRoot))
-
-        val res = service.getUri("maps/parkour/canyon", "map.txt")
-
-        assertEquals(uriOf(advancedRoot, "maps/parkour/canyon/@2/map.txt"), res.uri())
     }
 
     @Test
@@ -230,20 +179,10 @@ class AssetServiceTest {
     }
 
     @Test
-    fun multiRepo_assetOnlyInSecondRepo_getUri() = runTest {
-        val service = service(repo(advancedRoot), repo(minimalRoot))
-
-        val res = service.getUri("maps/tnt_run/desert", "map.txt")
-
-        assertEquals(uriOf(minimalRoot, "maps/tnt_run/desert/@1/map.txt"), res.uri())
-    }
-
-    @Test
     fun multiRepo_assetInNoRepo_assetNotFound() = runTest {
         val service = service(repo(advancedRoot), repo(minimalRoot))
 
         assertSame(AssetFetchResult.AssetNotFound, service.get("maps/parkour/does_not_exist", "map.txt"))
-        assertSame(AssetFetchUriResult.AssetNotFound, service.getUri("maps/parkour/does_not_exist", "map.txt"))
     }
 
     @Test
@@ -259,18 +198,6 @@ class AssetServiceTest {
     }
 
     @Test
-    fun multiRepo_fileIsNotResolvedInOtherRepo_getUri() = runTest {
-        val service = service(repo(advancedRoot), repo(minimalRoot))
-
-        val res = service.getUri("maps/parkour/tower", "map.txt")
-
-        // getUri is not required to check that the file exists, but it must never point into another repo
-        if (res is AssetFetchUriResult.Success) {
-            assertEquals(uriOf(advancedRoot, "maps/parkour/tower/@2/map.txt"), res.uri)
-        }
-    }
-
-    @Test
     fun multiRepo_fileOnlyInOtherRepo_isNotResolvedInOtherRepo_get() = runTest {
         // jungle v1 exists in both repos and is resolved in advanced (first repo).
         // only minimal has jungle/@1/preview.txt, but it must not be used as a fallback.
@@ -279,18 +206,6 @@ class AssetServiceTest {
         val res = service.get("maps/parkour/jungle", "preview.txt")
 
         assertSame(AssetFetchResult.FileNotFound, res)
-    }
-
-    @Test
-    fun multiRepo_fileOnlyInOtherRepo_isNotResolvedInOtherRepo_getUri() = runTest {
-        val service = service(repo(advancedRoot), repo(minimalRoot))
-
-        val res = service.getUri("maps/parkour/jungle", "preview.txt")
-
-        // getUri is not required to check that the file exists, but it must never point into another repo
-        if (res is AssetFetchUriResult.Success) {
-            assertEquals(uriOf(advancedRoot, "maps/parkour/jungle/@1/preview.txt"), res.uri)
-        }
     }
 
     @Test
@@ -380,15 +295,6 @@ class AssetServiceTest {
     }
 
     @Test
-    fun unreachableRepo_getUri_otherReposAreUsed() = runTest {
-        val service = service(unreachableRepo(), repo(minimalRoot))
-
-        val res = service.getUri("maps/spleef/arena", "map.txt")
-
-        assertEquals(uriOf(minimalRoot, "maps/spleef/arena/@2/map.txt"), res.uri())
-    }
-
-    @Test
     fun unreachableRepo_getListing_otherReposAreUsed() = runTest {
         val minimal = repo(minimalRoot)
         val service = service(unreachableRepo(), minimal)
@@ -408,7 +314,6 @@ class AssetServiceTest {
         val service = service(unreachableRepo())
 
         assertSame(AssetFetchResult.AssetNotFound, service.get("maps/spleef/arena", "map.txt"))
-        assertSame(AssetFetchUriResult.AssetNotFound, service.getUri("maps/spleef/arena", "map.txt"))
         assertEquals(ResolvedListing(items = setOf()), service.getListing("maps/spleef"))
     }
 
@@ -448,17 +353,6 @@ class AssetServiceTest {
     }
 
     @Test
-    fun constraints_getUri_latestMatchingVersionIsPicked() = runTest {
-        val advanced = repo(advancedRoot)
-
-        val old = service(advanced, provides = mapOf("minecraft" to "26.2")).getUri("maps/spleef/arena", "map.txt")
-        assertEquals(uriOf(advancedRoot, "maps/spleef/arena/@1/map.txt"), old.uri())
-
-        val new = service(advanced, provides = mapOf("minecraft" to "26.3")).getUri("maps/spleef/arena", "map.txt")
-        assertEquals(uriOf(advancedRoot, "maps/spleef/arena/@2/map.txt"), new.uri())
-    }
-
-    @Test
     fun constraints_keyNotProvided_versionIsSkipped() = runTest {
         // without any provided versions, arena v2 (requires minecraft) can't match
         val service = service(repo(advancedRoot))
@@ -486,7 +380,6 @@ class AssetServiceTest {
         val service = service(repo(advancedRoot), provides = mapOf("minecraft" to "26.2"))
 
         assertSame(AssetFetchResult.NoCompatibleVersionFound, service.get("maps/maze", "map.txt"))
-        assertSame(AssetFetchUriResult.NoCompatibleVersionFound, service.getUri("maps/maze", "map.txt"))
     }
 
     @Test
@@ -541,8 +434,6 @@ class AssetServiceTest {
         provides = ProvidedVersions.of(provides),
     )
 
-    private fun uriOf(root: Path, path: String): URI = root.resolve(path).toUri()
-
     private suspend fun AssetFetchResult.readText(): String {
         val success = assertInstanceOf(AssetFetchResult.Success::class.java, this)
 
@@ -551,20 +442,12 @@ class AssetServiceTest {
         }
     }
 
-    private fun AssetFetchUriResult.uri(): URI {
-        return assertInstanceOf(AssetFetchUriResult.Success::class.java, this).uri
-    }
-
     /**
      * Simulates a repo that can't be accessed, e.g. due to network issues.
      */
     private class UnreachableRepoTransport : RepoTransport {
         override suspend fun getFile(path: String): InputStream {
             throw IOException("Simulated connection failure while fetching file $path")
-        }
-
-        override suspend fun getUri(path: String): URI {
-            throw IOException("Simulated connection failure while fetching uri $path")
         }
 
         override fun toString(): String = "UnreachableRepoTransport"

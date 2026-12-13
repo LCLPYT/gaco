@@ -12,7 +12,6 @@ import work.lclpnet.gaco.assetv2.resolved.ResolvedAsset
 import work.lclpnet.gaco.assetv2.resolved.ResolvedListing
 import work.lclpnet.gaco.assetv2.resolved.ResolvedListingItem
 import java.io.InputStream
-import java.net.URI
 
 class AssetService(
     val repos: List<AssetRepo>,
@@ -48,34 +47,6 @@ class AssetService(
         logger.debug("AssetService::get successfully fetched {}", path)
 
         return AssetFetchResult.Success(data)
-    }
-
-    /**
-     * Get a URI pointing at file content of an asset.
-     * Useful, if the asset content is not consumed immediately, as a URI holds no open connection.
-     *
-     * **Note**: A version of an asset is assumed to be identical between all repos that host it (asset versions are immutable).
-     *
-     * @param asset The asset path, without the asset version and without the target file.
-     * @param file The file to open within the asset version.
-     * @return A URI pointing to the asset file content or an error result if no asset could be found.
-     */
-    suspend fun getUri(asset: String, file: String): AssetFetchUriResult {
-        logger.debug("AssetService::getUri {} {}", asset, file)
-
-        val resolved = when (val res = resolveAsset(asset)) {
-            is AssetResolveResult.Success -> res.resolved
-            is AssetResolveResult.AssetNotFound -> return AssetFetchUriResult.AssetNotFound
-            is AssetResolveResult.NoCompatibleVersionFound -> return AssetFetchUriResult.NoCompatibleVersionFound
-        }
-
-        logger.debug("AssetService::getUri resolved asset {}", resolved)
-
-        val uri = resolved.repo.getUri(resolved.filePath(file))
-
-        logger.debug("AssetService::getUri successfully resolved URI {}", uri)
-
-        return AssetFetchUriResult.Success(uri)
     }
 
     suspend fun getListing(assetPath: String): ResolvedListing {
@@ -287,12 +258,6 @@ sealed interface AssetFetchResult {
     object AssetNotFound : AssetFetchResult
     object NoCompatibleVersionFound : AssetFetchResult
     object FileNotFound : AssetFetchResult
-}
-
-sealed interface AssetFetchUriResult {
-    data class Success(val uri: URI) : AssetFetchUriResult
-    object AssetNotFound : AssetFetchUriResult
-    object NoCompatibleVersionFound : AssetFetchUriResult
 }
 
 private sealed interface AssetResolveResult {
