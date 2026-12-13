@@ -1,5 +1,7 @@
 package work.lclpnet.gaco.assetv2
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.slf4j.Logger
 import java.io.IOException
 import java.io.InputStream
@@ -15,6 +17,7 @@ import kotlin.time.toJavaDuration
 
 class UriRepoTransport(
     root: URI,
+    val cache: RepoCache?,
     val logger: Logger,
 ) : RepoTransport {
 
@@ -49,35 +52,82 @@ class UriRepoTransport(
         return "UriRepoTransport{root=$root}"
     }
 
-    private fun openStream(uri: URI): InputStream? = when (uri.scheme?.lowercase()) {
+    private suspend fun openStream(uri: URI): InputStream? = when (uri.scheme?.lowercase()) {
         "file" -> try {
-            Path.of(uri).inputStream()
+            withContext(Dispatchers.IO) {
+                Path.of(uri).inputStream()
+            }
         } catch (_: NoSuchFileException) {
             null
         }
 
         "http", "https" -> {
-            val request = HttpRequest.newBuilder(uri)
-                .timeout(30.seconds.toJavaDuration())
-                .GET()
-                .build()
-
-            val response = httpClient.send(request, HttpResponse.BodyHandlers.ofInputStream())
-
-            when (response.statusCode()) {
-                in 200..299 -> {
-                    response.body()
-                }
-
-                404 -> null
-
-                else -> {
-                    response.body().close()
-                    throw IOException("HTTP ${response.statusCode()} for $uri")
-                }
-            }
+            openHttp(uri)
         }
 
-        else -> uri.toURL().openStream()
+        else -> withContext(Dispatchers.IO) {
+            uri.toURL().openStream()
+        }
+    }
+
+    private suspend fun openHttp(uri: URI): InputStream? {
+        logger.debug("{}::openHttp - {}", this, uri)
+
+        when (val cacheResult = cache?.openCachedStream(uri)) {
+            is RepoCacheStreamResult.Hit -> {
+                logger.debug("{}::openHttp CACHE HIT - {}", this, uri)
+                return cacheResult.stream
+            }
+
+            RepoCacheStreamResult.Miss -> logger.debug("{}::openHttp CACHE MISS - {}", this, uri)
+
+            null -> {}
+        }
+
+        logger.debug("{}::openHttp FETCH - {}", this, uri)
+
+        val request = HttpRequest.newBuilder(uri)
+            .timeout(30.seconds.toJavaDuration())
+            .GET()
+            .build()
+
+        // TODO handle connection errors and use cached responses if possible
+        val response = withContext(Dispatchers.IO) {
+            httpClient.send(request, HttpResponse.BodyHandlers.ofInputStream())
+        }
+
+        return when (response.statusCode()) {
+            in 200..299 -> {
+                // TODO support cache no-store
+                val data = response.body()
+
+                if (cache == null) {
+                    return data
+                }
+
+                // TODO support cache control
+                val cacheControl = CacheControl()
+
+                // TODO store is responsible for closing upstream connection?
+                when (val storeResult = cache.store(uri, data, cacheControl)) {
+                    is RepoCacheStoreResult.Success -> storeResult.stream
+
+                    is RepoCacheStoreResult.Error -> {
+                        logger.debug("{}::openHttp failed to store cache data of {}", this, uri, storeResult.error)
+                        data  // TODO this could be (partially) consumed; maybe reconnect?
+                    }
+                }
+            }
+
+            404 -> null
+
+            else -> {
+                withContext(Dispatchers.IO) {
+                    response.body().close()
+                }
+
+                throw IOException("HTTP ${response.statusCode()} for $uri")
+            }
+        }
     }
 }
