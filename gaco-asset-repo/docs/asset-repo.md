@@ -18,7 +18,7 @@ The asset repository acts as a provider and registry of those assets.
 - a special "listing" asset exists, which collects a bunch of assets by their path (the listing is a normal asset itself, also versioned)
 - asset repo consumer api provides a way to merge listings from all configured repos (fetch listing asset from every repo, create combined list, dedup by asset path)
 - asset repo api provides a way to fetch an asset by path, returning the first matching asset from the first repo that provides it (iteration order = priority) -> Output as blob and URI to blob
-- clients using the asset repo api can use a shared config to define which repositories to access, version locks for specific assets and asset exclusions from listings
+- clients using the asset repo api can use a shared config to define which repositories to access, version locks for specific assets, asset exclusions from listings and additional provided versions for dependency constraints
 - asset cache needs to work per repository, instead of per asset because list assets
 - version resolution is dynamic and fully handled by the consumer, the asset repository only describes which assets and which versions are available
 - to differentiate an asset version directory from a regular asset, asset version directories start with the reserved '@' character
@@ -188,6 +188,24 @@ locks:
   Repositories without a lock resolve their listing as usual.
 - If the locked version doesn't exist or doesn't satisfy its `depends` constraints, requesting the asset fails.
   There is no fallback to another version.
+
+### Provided versions
+The consumer app builds a set of key->version pairs from its environment (e.g. `minecraft: 26.3`, the app data version, the save format version).
+These pairs are passed to the version constraint matcher to check `depends` constraints.
+
+The client config can add more pairs or override the ones the app provides:
+
+```yml
+provides:
+  minecraft: "26.3"       # overrides the version the app detected
+  map_format: 4           # adds a key the app doesn't provide
+```
+
+- Config pairs are merged into the app-defined pairs. On a key conflict, the config value wins.
+- Values are versions, either semver strings or integers, just like version ids in `asset.yml`.
+  Quote values that look like decimal numbers, since YAML would otherwise parse `26.10` as the float `26.1`.
+- Values may use [placeholders](#placeholders), e.g. `${env:MAP_FORMAT:-4}`.
+- The merged pairs apply to all repositories and to every asset request, including listings and locked versions.
 
 ### Listing exclusions
 Exclusions hide assets from merged listings:
