@@ -24,6 +24,7 @@ The asset repository acts as a provider and registry of those assets.
 - to differentiate an asset version directory from a regular asset, asset version directories start with the reserved '@' character
 - asset.yml and index.yml are reserved names, which may not be used in asset paths
 - version matching: if multiple asset versions match all constraints, the one with the highest version number wins. If both have the same version number, the repository defined first wins
+- an asset version must have identical content in every repository that provides it. Listing assets are an exception: each repository maintains its own listing versions
 
 ## Example
 The following tree describes an asset repository that stores maps for a game called "Spleef".
@@ -139,33 +140,66 @@ While this can technically also be hardcoded, consumer apps are encouraged to us
 # config/<app>/assets.yml
 version: 1
 repositories:
-  - uri: https://assets.lclpnet.work/v1/assets/release/
-  - uri: https://assets.lclpnet.work/v1/assets/private/
+  - id: release
+    uri: https://assets.lclpnet.work/v1/assets/release/
+  - id: private
+    uri: https://assets.lclpnet.work/v1/assets/private/
     auth:
       type: header
       header: Authorization   # default when type=header
       value: Bearer ${env:PRIVATE_REPO_AUTH_TOKEN}
-  - uri: https://10.153.1.1/assets/
-    id: internal_repo
+  - id: internal_repo
+    uri: https://10.153.1.1/assets/
     auth:
       type: basic
       user: user
       password: ${file:/run/secrets/internal_repo}
     cache: false              # default: true
-  - uri: assets/dev           # local path, resolved against the working directory
+  - id: local
+    uri: assets/dev           # local path, resolved against the working directory
     enabled: false            # default: true
 ```
 
-Each repository needs at least a `uri` attribute.
-It can either be a URI or a local file path.
-Please note that the trailing slash at the end of the source is implicit; the loader will add it automatically if it's missing.
+Each repository needs at least an `id` and a `uri` attribute.
+The id is used for repository version pins and for cache storage, if applicable.
 
-Repositories also require an identity (e.g. for cache storage).
-The repository id is `SHA256(normalize(uri))` by default, but you can also specify a custom `id` field (unique among specified repositories).
-If you use a [placeholder](#placeholders) in the uri, the id is computed before it is resolved.
+Uri values can either be a URI or a local file path.
+Please note that the trailing slash at the end of the source is implicit; the loader will add it automatically if it's missing.
 
 The order in which repositories are defined determines the priority in case multiple repositories have the same artifacts.
 First = highest priority.
+
+### Version locks
+Locks pin an asset to an exact version:
+
+```yml
+locks:
+  - asset: maps/spleef/arena   # applies to all repositories
+    version: 2
+  - asset: maps/spleef         # pins the listing of internal_repo only
+    version: 5
+    repo: internal_repo
+```
+
+- Without `repo`, a lock applies to all repositories.
+- With `repo`, a lock applies only to that repository.
+  This is mainly useful for listings, because listing versions differ between repositories.
+- Listing locks should always set `repo`.
+  Repositories without a lock resolve their listing as usual.
+- If the locked version doesn't exist or doesn't satisfy its `depends` constraints, requesting the asset fails.
+  There is no fallback to another version.
+
+### Listing exclusions
+Exclusions hide assets from merged listings:
+
+```yml
+exclude:
+  - maps/spleef/arena        # exact asset path
+  - maps/spleef/test_*       # * matches within one path segment
+  - maps/experimental/**     # ** matches any number of segments
+```
+
+Excluded assets can still be fetched directly by their path.
 
 ### Placeholders
 String values in the client config can use placeholders in the form `${prefix:name}`.
