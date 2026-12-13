@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.api.io.TempDir
 import org.slf4j.LoggerFactory
+import work.lclpnet.gaco.assetv2.config.AssetLock
 import work.lclpnet.gaco.assetv2.config.AssetRepoConfig
 import work.lclpnet.gaco.assetv2.config.RepositoryAuth
 import work.lclpnet.gaco.assetv2.config.RepositoryConfig
@@ -172,5 +173,58 @@ class AssetServiceFactoryTest {
             listOf(URI("https://b.example/"), URI("http://localhost:8080/")),
             service.repos.map { it.uriTransport.root },
         )
+    }
+
+    @Test
+    fun create_repoIdsAssigned() {
+        val service = factory().create(config(
+            RepositoryConfig("a", "https://a.example/"),
+            RepositoryConfig("b", "https://b.example/"),
+        ))
+
+        assertEquals(listOf("a", "b"), service.repos.map { it.id })
+    }
+
+    @Test
+    fun create_locksApplied_unknownRepoIgnored() {
+        val service = factory().create(AssetRepoConfig(
+            version = 1,
+            repositories = listOf(
+                RepositoryConfig("a", "https://a.example/"),
+                RepositoryConfig("b", "https://b.example/", enabled = false),
+            ),
+            locks = listOf(
+                AssetLock("maps/x", "1"),
+                AssetLock("maps/y", "2", repo = "a"),
+                AssetLock("maps/y", "3", repo = "b"),
+                AssetLock("maps/y", "4", repo = "typo"),
+            ),
+        ))
+
+        assertEquals("1", service.locks.lockedVersion("maps/x", "a"))
+        assertEquals("2", service.locks.lockedVersion("maps/y", "a"))
+        assertNull(service.locks.lockedVersion("maps/y", "b"))
+        assertNull(service.locks.lockedVersion("maps/y", "typo"))
+    }
+
+    @Test
+    fun create_duplicateLocks_throws() {
+        assertThrows<IllegalArgumentException> {
+            factory().create(AssetRepoConfig(
+                version = 1,
+                locks = listOf(AssetLock("maps/x", "1"), AssetLock("maps/x", "2")),
+            ))
+        }
+    }
+
+    @Test
+    fun create_exclusionsApplied() = runTest {
+        val service = factory().create(AssetRepoConfig(
+            version = 1,
+            repositories = listOf(RepositoryConfig("local", Path.of("src/test/resources/assets/minimal").toAbsolutePath().toString())),
+            exclude = listOf("maps/spleef/arena"),
+        ))
+
+        assertEquals(listOf("maps/spleef/snow_valley"), service.getListing("maps/spleef").items.map { it.item.asset })
     }
 }

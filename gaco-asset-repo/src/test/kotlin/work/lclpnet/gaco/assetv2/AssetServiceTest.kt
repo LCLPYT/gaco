@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
+import work.lclpnet.gaco.assetv2.config.AssetLock
 import work.lclpnet.gaco.assetv2.resolved.ListingItem
 import work.lclpnet.gaco.assetv2.resolved.ResolvedListing
 import work.lclpnet.gaco.assetv2.resolved.ResolvedListingItem
@@ -424,14 +425,135 @@ class AssetServiceTest {
         assertEquals("minecraft:snow_block", newSnowValley.item.properties["icon"])
     }
 
-    private fun repo(root: Path) = AssetRepo(UriRepoTransport(root.toUri(), logger), logger)
+    @Test
+    fun lock_get_lockedVersionIsPicked() = runTest {
+        val service = service(repo(minimalRoot), locks = listOf(AssetLock("maps/spleef/arena", "1")))
 
-    private fun unreachableRepo() = AssetRepo(UnreachableRepoTransport(), logger)
+        assertEquals("This is map 'arena', version 1", service.get("maps/spleef/arena", "map.txt").readText())
+    }
 
-    private fun service(vararg repos: AssetRepo, provides: Map<String, Any> = mapOf()) = AssetService(
+    @Test
+    fun lock_versionComparedByScheme() = runTest {
+        val service = service(repo(minimalRoot), locks = listOf(AssetLock("maps/spleef/arena/", "01")))
+
+        assertEquals("This is map 'arena', version 1", service.get("maps/spleef/arena", "map.txt").readText())
+    }
+
+    @Test
+    fun lock_versionMissing_lockedVersionUnavailable() = runTest {
+        val service = service(repo(minimalRoot), locks = listOf(AssetLock("maps/spleef/arena", "5")))
+
+        assertSame(AssetFetchResult.LockedVersionUnavailable, service.get("maps/spleef/arena", "map.txt"))
+    }
+
+    @Test
+    fun lock_otherVersionFormat_lockedVersionUnavailable() = runTest {
+        val service = service(repo(minimalRoot), locks = listOf(AssetLock("maps/spleef/arena", "1.0.0")))
+
+        assertSame(AssetFetchResult.LockedVersionUnavailable, service.get("maps/spleef/arena", "map.txt"))
+    }
+
+    @Test
+    fun lock_constraintsUnsatisfied_noFallback() = runTest {
+        // advanced arena v2 requires minecraft >=26.3, v1 would match but must not be used
+        val service = service(repo(advancedRoot), locks = listOf(AssetLock("maps/spleef/arena", "2")))
+
+        assertSame(AssetFetchResult.LockedVersionUnavailable, service.get("maps/spleef/arena", "map.txt"))
+    }
+
+    @Test
+    fun lock_multiRepo_lockedVersionFromOtherRepo() = runTest {
+        // advanced v2 doesn't satisfy its constraints, but minimal provides v2 without constraints
+        val service = service(repo(advancedRoot), repo(minimalRoot), locks = listOf(AssetLock("maps/spleef/arena", "2")))
+
+        assertEquals("This is map 'arena', version 2", service.get("maps/spleef/arena", "map.txt").readText())
+    }
+
+    @Test
+    fun lock_repoSpecific_onlyAppliesToThatRepo() = runTest {
+        val service = service(
+            repo(advancedRoot), repo(minimalRoot),
+            provides = mapOf("minecraft" to "26.3"),
+            locks = listOf(AssetLock("maps/spleef/arena", "1", repo = "advanced")),
+        )
+
+        // advanced is locked to v1, so minimal's v2 is the latest
+        assertEquals("This is map 'arena', version 2", service.get("maps/spleef/arena", "map.txt").readText())
+    }
+
+    @Test
+    fun lock_repoSpecific_overridesGlobal() = runTest {
+        val service = service(repo(minimalRoot), locks = listOf(
+            AssetLock("maps/spleef/arena", "1"),
+            AssetLock("maps/spleef/arena", "2", repo = "minimal"),
+        ))
+
+        assertEquals("This is map 'arena', version 2", service.get("maps/spleef/arena", "map.txt").readText())
+    }
+
+    @Test
+    fun lock_getListing_lockedListingVersion() = runTest {
+        val minimal = repo(minimalRoot)
+        val service = service(minimal, locks = listOf(AssetLock("maps/spleef", "1", repo = "minimal")))
+
+        val res = service.getListing("maps/spleef")
+
+        assertEquals(ResolvedListing(setOf(ResolvedListingItem(ListingItem("maps/spleef/arena"), minimal))), res)
+    }
+
+    @Test
+    fun lock_getListing_unavailable_repoSkipped() = runTest {
+        val minimal = repo(minimalRoot)
+        val service = service(repo(advancedRoot), minimal, locks = listOf(AssetLock("maps/spleef", "9", repo = "advanced")))
+
+        val res = service.getListing("maps/spleef")
+
+        assertEquals(setOf("maps/spleef/arena", "maps/spleef/snow_valley"), res.items.map { it.item.asset }.toSet())
+        assertTrue(res.items.all { it.repo === minimal })
+    }
+
+    @Test
+    fun exclude_getListing_exactPath() = runTest {
+        val service = service(repo(minimalRoot), exclude = listOf("maps/spleef/arena"))
+
+        val res = service.getListing("maps/spleef")
+
+        assertEquals(listOf("maps/spleef/snow_valley"), res.items.map { it.item.asset })
+    }
+
+    @Test
+    fun exclude_getListing_glob() = runTest {
+        val service = service(repo(minimalRoot), exclude = listOf("maps/parkour/*e*"))
+
+        val res = service.getListing("maps/parkour")
+
+        // tower, jungle and cave contain an "e"
+        assertEquals(setOf<String>(), res.items.map { it.item.asset }.toSet())
+    }
+
+    @Test
+    fun exclude_get_stillFetchable() = runTest {
+        val service = service(repo(minimalRoot), exclude = listOf("maps/**"))
+
+        assertEquals(setOf<ResolvedListingItem>(), service.getListing("maps/spleef").items)
+        assertEquals("This is map 'arena', version 2", service.get("maps/spleef/arena", "map.txt").readText())
+    }
+
+    private fun repo(root: Path, id: String = root.fileName.toString()) = AssetRepo(id, UriRepoTransport(root.toUri(), logger), logger)
+
+    private fun unreachableRepo() = AssetRepo("unreachable", UnreachableRepoTransport(), logger)
+
+    private fun service(
+        vararg repos: AssetRepo,
+        provides: Map<String, Any> = mapOf(),
+        locks: List<AssetLock> = listOf(),
+        exclude: List<String> = listOf(),
+    ) = AssetService(
         repos = repos.toList(),
         logger = logger,
         provides = ProvidedVersions.of(provides),
+        locks = VersionLocks(locks),
+        exclusions = ListingExclusions(exclude),
     )
 
     private suspend fun AssetFetchResult.readText(): String {

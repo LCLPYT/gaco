@@ -9,6 +9,7 @@ import work.lclpnet.gaco.assetv2.model.Asset
 import java.io.InputStream
 
 class AssetRepo(
+    val id: String,
     val transport: RepoTransport,
     val logger: Logger,
 ) {
@@ -32,6 +33,6 @@ class AssetRepo(
     }
 
     override fun toString(): String {
-        return "AssetRepo{$transport}"
+        return "AssetRepo{id=$id, $transport}"
     }
 }

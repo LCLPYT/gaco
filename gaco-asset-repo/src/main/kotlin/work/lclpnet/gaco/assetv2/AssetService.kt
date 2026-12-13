@@ -18,6 +18,10 @@ class AssetService(
     val logger: Logger,
     /** The versions provided by the consumer, used to check the `depends` constraints of asset versions. */
     val provides: ProvidedVersions = ProvidedVersions.EMPTY,
+    /** Pins assets to exact versions. */
+    val locks: VersionLocks = VersionLocks.NONE,
+    /** Assets hidden from [getListing]. They can still be fetched directly. */
+    val exclusions: ListingExclusions = ListingExclusions.NONE,
 ) {
 
     /**
@@ -33,6 +37,7 @@ class AssetService(
             is AssetResolveResult.Success -> res.resolved
             is AssetResolveResult.AssetNotFound -> return AssetFetchResult.AssetNotFound
             is AssetResolveResult.NoCompatibleVersionFound -> return AssetFetchResult.NoCompatibleVersionFound
+            is AssetResolveResult.LockedVersionUnavailable -> return AssetFetchResult.LockedVersionUnavailable
         }
 
         logger.debug("AssetService::get resolved asset {}", resolved)
@@ -49,6 +54,12 @@ class AssetService(
         return AssetFetchResult.Success(data)
     }
 
+    /**
+     * Fetch a listing of assets at the given path.
+     * Merges listings from each repository.
+     * @param assetPath The path to the asset listing.
+     * @return A [ResolvedListing], with all matching assets from all repositories.
+     */
     suspend fun getListing(assetPath: String): ResolvedListing {
         logger.debug("AssetService::getListing {}", assetPath)
         
@@ -73,11 +84,17 @@ class AssetService(
 
         logger.debug("AssetService::getListing resolved listings: {}", resolved)
 
-        val deduped = resolved.distinctBy { it.item.asset }.toSet()
+        val deduped = resolved.distinctBy { normalizeAssetPath(it.item.asset) }
 
         logger.debug("AssetService::getListing deduped listings: {}", deduped)
 
-        return ResolvedListing(deduped)
+        val filtered = deduped.filterNot { exclusions.isExcluded(it.item.asset) }.toSet()
+
+        if (filtered.size != deduped.size) {
+            logger.debug("AssetService::getListing excluded {} items", deduped.size - filtered.size)
+        }
+
+        return ResolvedListing(filtered)
     }
 
     private suspend fun resolveAsset(path: String): AssetResolveResult {
@@ -95,9 +112,11 @@ class AssetService(
         val resolvedAssets = assetResults.filterIsInstance<RepoAssetResult.Success>().map { it.resolved }
 
         if (resolvedAssets.isEmpty()) {
+            val lockUnavailable = assetResults.any { it == RepoAssetResult.LockedVersionUnavailable }
             val noneCompatible = assetResults.any { it == RepoAssetResult.NoCompatibleVersionFound }
 
             return when {
+                lockUnavailable -> AssetResolveResult.LockedVersionUnavailable
                 noneCompatible -> AssetResolveResult.NoCompatibleVersionFound
                 else -> AssetResolveResult.AssetNotFound
             }
@@ -135,7 +154,14 @@ class AssetService(
 
         logger.debug("AssetService::resolveAsset found asset {} in repo {}", path, repo)
 
-        val version = pickAssetVersion(asset, path) ?: run {
+        val lockedVersion = locks.lockedVersion(path, repo.id)
+
+        val version = pickAssetVersion(asset, path, lockedVersion) ?: run {
+            if (lockedVersion != null) {
+                logger.debug("AssetService::resolveAsset locked version {} of asset {} is unavailable in repo {}", lockedVersion, path, repo)
+                return RepoAssetResult.LockedVersionUnavailable
+            }
+
             logger.debug("AssetService::resolveAsset no compatible versions found for asset {} in repo {}", asset, repo)
             return RepoAssetResult.NoCompatibleVersionFound
         }
@@ -170,7 +196,14 @@ class AssetService(
 
         logger.debug("AssetService::getListing found asset {} in repo {}", assetPath, repo)
 
-        val version = pickAssetVersion(asset, assetPath) ?: run {
+        val lockedVersion = locks.lockedVersion(assetPath, repo.id)
+
+        val version = pickAssetVersion(asset, assetPath, lockedVersion) ?: run {
+            if (lockedVersion != null) {
+                logger.warn("Listing {} is locked to version {} in asset repository {}, but that version is unavailable", assetPath, lockedVersion, repo.id)
+                return null
+            }
+
             logger.debug("AssetService::getListing no compatible versions found for asset {} in repo {}", asset, repo)
             return null
         }
@@ -197,12 +230,22 @@ class AssetService(
         return RepoListing(listing, repo)
     }
 
-    private fun pickAssetVersion(asset: Asset, assetPath: String): AssetVersion? {
-        logger.debug("AssetService::pickAssetVersion {} {}", assetPath, asset)
+    /**
+     * Pick the latest version of an asset that satisfies all constraints.
+     * @param lockedVersion If not null, only this exact version is considered.
+     */
+    private fun pickAssetVersion(asset: Asset, assetPath: String, lockedVersion: String?): AssetVersion? {
+        logger.debug("AssetService::pickAssetVersion {} {} (locked: {})", assetPath, asset, lockedVersion)
 
         val versionComparator = versionComparator(asset.versions, logger) ?: return null
 
-        return asset.versions
+        val candidates = if (lockedVersion == null) {
+            asset.versions
+        } else {
+            asset.versions.filter { isSameVersion(it.id, lockedVersion) }
+        }
+
+        return candidates
             .filter { version ->
                 assetVersionConstraintsMatch(assetPath, version).also { match ->
                     logger.debug("AssetService::pickAssetVersion constraints ${if (match) "" else "don't "}match for asset {} version {}", assetPath, version)
@@ -212,6 +255,16 @@ class AssetService(
             .firstOrNull()
     }
     
+    private fun isSameVersion(id: String, lockedVersion: String): Boolean {
+        val scheme = detectVersioningScheme(listOf(AssetVersion(id))) ?: return false
+
+        return try {
+            scheme.compareRaw(id, lockedVersion) == 0
+        } catch (_: Exception) {
+            false  // the locked version has a different format, e.g. a semver lock for an int versioned asset
+        }
+    }
+
     private fun assetVersionConstraintsMatch(assetPath: String, version: AssetVersion): Boolean {
         return provides.satisfies(version.depends) { reason ->
             logger.debug("AssetService::pickAssetVersion asset {} version {}: {}", assetPath, version.id, reason)
@@ -258,12 +311,15 @@ sealed interface AssetFetchResult {
     object AssetNotFound : AssetFetchResult
     object NoCompatibleVersionFound : AssetFetchResult
     object FileNotFound : AssetFetchResult
+    /** The asset is locked to a version that doesn't exist or doesn't satisfy its constraints in any repository. */
+    object LockedVersionUnavailable : AssetFetchResult
 }
 
 private sealed interface AssetResolveResult {
     data class Success(val resolved: ResolvedAsset) : AssetResolveResult
     object AssetNotFound : AssetResolveResult
     object NoCompatibleVersionFound : AssetResolveResult
+    object LockedVersionUnavailable : AssetResolveResult
 }
 
 private data class RepoListing(
@@ -275,4 +331,5 @@ private sealed interface RepoAssetResult {
     data class Success(val resolved: ResolvedAsset) : RepoAssetResult
     object AssetNotFound : RepoAssetResult
     object NoCompatibleVersionFound : RepoAssetResult
+    object LockedVersionUnavailable : RepoAssetResult
 }

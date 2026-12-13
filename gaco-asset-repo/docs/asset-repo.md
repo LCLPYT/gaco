@@ -184,10 +184,17 @@ locks:
 - Without `repo`, a lock applies to all repositories.
 - With `repo`, a lock applies only to that repository.
   This is mainly useful for listings, because listing versions differ between repositories.
+- If an asset has both kinds of locks, the lock with `repo` wins for that repository.
+- Each asset may have at most one lock without `repo` and one lock per repository. Duplicates are a config error.
+- Locks whose `repo` doesn't name an active repository are ignored with a warning.
+- Lock versions are compared using the asset's versioning scheme, e.g. `02` equals `2`.
 - Listing locks should always set `repo`.
   Repositories without a lock resolve their listing as usual.
 - If the locked version doesn't exist or doesn't satisfy its `depends` constraints, requesting the asset fails.
   There is no fallback to another version.
+  Other repositories that provide the locked version can still serve it (version matching rules apply).
+- For listings, a repository whose locked listing version is unavailable is skipped with a warning.
+  Listings from the other repositories are still merged.
 
 ### Provided versions
 The consumer app builds a set of key->version pairs from its environment (e.g. `minecraft: 26.3`, the app data version, the save format version).
@@ -216,6 +223,10 @@ exclude:
   - maps/spleef/test_*       # * matches within one path segment
   - maps/experimental/**     # ** matches any number of segments
 ```
+
+- `**` must be a whole path segment. As the last segment, it matches at least one segment:
+  `maps/experimental/**` hides `maps/experimental/a`, but not `maps/experimental` itself.
+- Leading and trailing slashes are ignored.
 
 Excluded assets can still be fetched directly by their path.
 

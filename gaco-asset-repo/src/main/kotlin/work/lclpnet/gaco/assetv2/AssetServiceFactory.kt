@@ -28,7 +28,8 @@ class AssetServiceFactory @JvmOverloads constructor(
      *
      * @param config The client config.
      * @param provides Versions provided by the app. Values from the config's `provides` override them.
-     * @throws IllegalArgumentException If a provided version is invalid.
+     * @throws IllegalArgumentException If a provided version is invalid, an asset has multiple locks for the same
+     * repository or an exclusion pattern is empty.
      */
     @JvmOverloads
     fun create(config: AssetRepoConfig, provides: Map<String, Any> = mapOf()): AssetService {
@@ -56,7 +57,22 @@ class AssetServiceFactory @JvmOverloads constructor(
             createRepo(repoConfig)
         }
 
-        return AssetService(repos, logger, providedVersions)
+        val repoIds = repos.map { it.id }.toSet()
+
+        val locks = config.locks.filter { lock ->
+            if (lock.repo == null || lock.repo in repoIds) return@filter true
+
+            logger.warn("Ignoring version lock of asset {}, as asset repository {} doesn't exist or is not active", lock.asset, lock.repo)
+            false
+        }
+
+        return AssetService(
+            repos = repos,
+            logger = logger,
+            provides = providedVersions,
+            locks = VersionLocks(locks),
+            exclusions = ListingExclusions(config.exclude),
+        )
     }
 
     private fun createRepo(config: RepositoryConfig): AssetRepo? {
@@ -72,7 +88,7 @@ class AssetServiceFactory @JvmOverloads constructor(
             return null
         }
 
-        return AssetRepo(transport, logger)
+        return AssetRepo(config.id, transport, logger)
     }
 
     private fun createCache(config: RepositoryConfig, root: URI): RepoCache? {
