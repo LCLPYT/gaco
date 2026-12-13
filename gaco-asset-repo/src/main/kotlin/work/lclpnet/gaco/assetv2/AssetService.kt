@@ -17,6 +17,8 @@ import java.net.URI
 class AssetService(
     val repos: List<AssetRepo>,
     val logger: Logger,
+    /** The versions provided by the consumer, used to check the `depends` constraints of asset versions. */
+    val provides: ProvidedVersions = ProvidedVersions.EMPTY,
 ) {
 
     /**
@@ -231,7 +233,7 @@ class AssetService(
 
         return asset.versions
             .filter { version ->
-                assetVersionConstraintsMatch(version).also { match ->
+                assetVersionConstraintsMatch(assetPath, version).also { match ->
                     logger.debug("AssetService::pickAssetVersion constraints ${if (match) "" else "don't "}match for asset {} version {}", assetPath, version)
                 }
             }
@@ -239,9 +241,10 @@ class AssetService(
             .firstOrNull()
     }
     
-    private fun assetVersionConstraintsMatch(version: AssetVersion): Boolean {
-        // TODO("eval depends")
-        return true
+    private fun assetVersionConstraintsMatch(assetPath: String, version: AssetVersion): Boolean {
+        return provides.satisfies(version.depends) { reason ->
+            logger.debug("AssetService::pickAssetVersion asset {} version {}: {}", assetPath, version.id, reason)
+        }
     }
 }
 

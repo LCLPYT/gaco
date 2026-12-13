@@ -78,7 +78,8 @@ class AssetServiceTest {
     @Test
     fun advanced_spleef_getListing_properties() = runTest {
         val advanced = repo(advancedRoot)
-        val service = service(advanced)
+        // listing v3 requires minecraft >=26.3
+        val service = service(advanced, provides = mapOf("minecraft" to "26.3"))
 
         val res = service.getListing("maps/spleef")
 
@@ -434,11 +435,111 @@ class AssetServiceTest {
         assertEquals(expected, res)
     }
 
+    @Test
+    fun constraints_get_latestMatchingVersionIsPicked() = runTest {
+        // advanced arena: v1 has no constraints, v2 requires minecraft >=26.3
+        val advanced = repo(advancedRoot)
+
+        val old = service(advanced, provides = mapOf("minecraft" to "26.2")).get("maps/spleef/arena", "map.txt")
+        assertEquals("This is map 'arena', version 1", old.readText())
+
+        val new = service(advanced, provides = mapOf("minecraft" to "26.3")).get("maps/spleef/arena", "map.txt")
+        assertEquals("This is map 'arena', version 2 (only available in 26.3+)", new.readText())
+    }
+
+    @Test
+    fun constraints_getUri_latestMatchingVersionIsPicked() = runTest {
+        val advanced = repo(advancedRoot)
+
+        val old = service(advanced, provides = mapOf("minecraft" to "26.2")).getUri("maps/spleef/arena", "map.txt")
+        assertEquals(uriOf(advancedRoot, "maps/spleef/arena/@1/map.txt"), old.uri())
+
+        val new = service(advanced, provides = mapOf("minecraft" to "26.3")).getUri("maps/spleef/arena", "map.txt")
+        assertEquals(uriOf(advancedRoot, "maps/spleef/arena/@2/map.txt"), new.uri())
+    }
+
+    @Test
+    fun constraints_keyNotProvided_versionIsSkipped() = runTest {
+        // without any provided versions, arena v2 (requires minecraft) can't match
+        val service = service(repo(advancedRoot))
+
+        val res = service.get("maps/spleef/arena", "map.txt")
+
+        assertEquals("This is map 'arena', version 1", res.readText())
+    }
+
+    @Test
+    fun constraints_maze_versionPerRange() = runTest {
+        // maze: v1 requires minecraft <=26.1, v2 requires minecraft >=26.3
+        val advanced = repo(advancedRoot)
+
+        val old = service(advanced, provides = mapOf("minecraft" to "26.1")).get("maps/maze", "map.txt")
+        assertEquals("This is map 'maze', version 1 (26.1 and older)", old.readText())
+
+        val new = service(advanced, provides = mapOf("minecraft" to "26.4")).get("maps/maze", "map.txt")
+        assertEquals("This is map 'maze', version 2 (26.3+)", new.readText())
+    }
+
+    @Test
+    fun constraints_noVersionMatches_noCompatibleVersionFound() = runTest {
+        // maze has no version for minecraft 26.2
+        val service = service(repo(advancedRoot), provides = mapOf("minecraft" to "26.2"))
+
+        assertSame(AssetFetchResult.NoCompatibleVersionFound, service.get("maps/maze", "map.txt"))
+        assertSame(AssetFetchUriResult.NoCompatibleVersionFound, service.getUri("maps/maze", "map.txt"))
+    }
+
+    @Test
+    fun constraints_keyNotProvided_noCompatibleVersionFound() = runTest {
+        // every maze version requires minecraft
+        val service = service(repo(advancedRoot))
+
+        assertSame(AssetFetchResult.NoCompatibleVersionFound, service.get("maps/maze", "map.txt"))
+    }
+
+    @Test
+    fun constraints_noVersionMatchesInAnyRepo_assetMissingElsewhere_noCompatibleVersionFound() = runTest {
+        // maze only exists in advanced; minimal not having it must not turn the result into AssetNotFound
+        val service = service(repo(minimalRoot), repo(advancedRoot), provides = mapOf("minecraft" to "26.2"))
+
+        assertSame(AssetFetchResult.NoCompatibleVersionFound, service.get("maps/maze", "map.txt"))
+    }
+
+    @Test
+    fun constraints_multiRepo_incompatibleVersionInOneRepo_otherRepoIsUsed() = runTest {
+        // arena: advanced (first) v2 requires >=26.3, minimal (second) v2 has no constraints.
+        // on 26.2, advanced only offers v1, so v2 from minimal wins (highest version among repos)
+        val service = service(repo(advancedRoot), repo(minimalRoot), provides = mapOf("minecraft" to "26.2"))
+
+        val res = service.get("maps/spleef/arena", "map.txt")
+
+        assertEquals("This is map 'arena', version 2", res.readText())
+    }
+
+    @Test
+    fun constraints_getListing_latestMatchingListingVersionIsPicked() = runTest {
+        // advanced spleef listing: v2 has no constraints, v3 requires minecraft >=26.3.
+        // only v3 has properties for snow_valley
+        val advanced = repo(advancedRoot)
+
+        val old = service(advanced, provides = mapOf("minecraft" to "26.2")).getListing("maps/spleef")
+        val oldSnowValley = old.items.single { it.item.asset == "maps/spleef/snow_valley" }
+        assertEquals(mapOf<String, Any?>(), oldSnowValley.item.properties)
+
+        val new = service(advanced, provides = mapOf("minecraft" to "26.3")).getListing("maps/spleef")
+        val newSnowValley = new.items.single { it.item.asset == "maps/spleef/snow_valley" }
+        assertEquals("minecraft:snow_block", newSnowValley.item.properties["icon"])
+    }
+
     private fun repo(root: Path) = AssetRepo(UriRepoTransport(root.toUri(), logger), logger)
 
     private fun unreachableRepo() = AssetRepo(UnreachableRepoTransport(), logger)
 
-    private fun service(vararg repos: AssetRepo) = AssetService(repos = repos.toList(), logger = logger)
+    private fun service(vararg repos: AssetRepo, provides: Map<String, Any> = mapOf()) = AssetService(
+        repos = repos.toList(),
+        logger = logger,
+        provides = ProvidedVersions.of(provides),
+    )
 
     private fun uriOf(root: Path, path: String): URI = root.resolve(path).toUri()
 
