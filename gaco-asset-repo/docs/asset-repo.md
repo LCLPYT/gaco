@@ -220,7 +220,7 @@ exclude:
 Excluded assets can still be fetched directly by their path.
 
 ### Placeholders
-String values in the client config can use placeholders in the form `${prefix:name}`.
+Scalar values in the client config (not map keys) can use placeholders in the form `${prefix:name}`.
 The syntax follows the conventions of Apache Commons Text `StringSubstitutor`:
 
 | Placeholder             | Resolves to                                                    |
@@ -239,6 +239,7 @@ password: ${file:/run/secrets/internal_repo}
 Rules:
 - Only the `env` and `file` prefixes are supported. Any other prefix, or a placeholder without a prefix, is an error.
 - If a placeholder without a default cannot be resolved (unset env variable, unreadable file), the repo is skipped with an error.
+  Outside of `repositories`, an unresolvable placeholder fails loading the whole config.
 - For file placeholders, the one final newline is removed if there is one.
   Relative files are resolved against the program's working directory.
 - Placeholders are substituted in the parsed YAML values.

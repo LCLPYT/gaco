@@ -13,6 +13,7 @@ dependencies {
     implementation(libs.sqlite.jdbc)
     implementation(libs.kotaml.core)
     implementation(libs.kotlinx.coroutines.core)
+    implementation(libs.commons.text)
     testImplementation(libs.kotlinx.coroutines.test)
 }
 

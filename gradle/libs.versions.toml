@@ -1,4 +1,5 @@
 [versions]
+commons-text = "1.15.0"
 coroutines = "1.11.0"
 ejml = "0.44.0"
 fabric-api = "0.169.3+26.4"
@@ -27,6 +28,7 @@ lombok = { id = "io.freefair.lombok", version.ref = "lombok" }
 maven-publish = { id = "maven-publish" }
 
 [libraries]
+commons-text = { module = "org.apache.commons:commons-text", version.ref = "commons-text" }
 ejml-core = { module = "org.ejml:ejml-core", version.ref = "ejml" }
 ejml-ddense = { module = "org.ejml:ejml-ddense", version.ref = "ejml" }
 ejml-simple = { module = "org.ejml:ejml-simple", version.ref = "ejml" }
