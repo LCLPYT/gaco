@@ -40,6 +40,7 @@ junit-jupiter-engine = { module = "org.junit.jupiter:junit-jupiter-engine", vers
 junit-jupiter-params = { module = "org.junit.jupiter:junit-jupiter-params", version.ref = "junit" }
 kibu-physics = { module = "work.lclpnet.mods.kibu:kibu-physics", version.ref = "kibu-physics" }
 kotaml-core = { module = "io.heapy.kotaml:kotaml", version.ref = "kotaml" }
+kotlinx-coroutines-core = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-core", version.ref = "coroutines" }
 kotlinx-coroutines-test = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-test", version.ref = "coroutines" }
 minecraft = { module = "com.mojang:minecraft", version.ref = "minecraft" }
 mockito-core = { module = "org.mockito:mockito-core", version.ref = "mockito" }

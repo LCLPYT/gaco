@@ -11,8 +11,9 @@ extra["gacoModules"] = listOf<String>()
 
 dependencies {
     implementation(libs.sqlite.jdbc)
-    implementation(libs.kotlinx.coroutines.test)
     implementation(libs.kotaml.core)
+    implementation(libs.kotlinx.coroutines.core)
+    testImplementation(libs.kotlinx.coroutines.test)
 }
 
 publishing {
