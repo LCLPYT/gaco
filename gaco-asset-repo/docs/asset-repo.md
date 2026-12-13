@@ -130,6 +130,73 @@ items:
         de: Schneetal
 ```
 
+## Client Config
+Some kind of client config should exist for the end-consumer app in order to determine how the asset repository is being used.
+While this can technically also be hardcoded, consumer apps are encouraged to use the provided shared config and factory.
+
+### Example repository config YAML
+```yml
+# config/<app>/assets.yml
+version: 1
+repositories:
+  - uri: https://assets.lclpnet.work/v1/assets/release/
+  - uri: https://assets.lclpnet.work/v1/assets/private/
+    auth:
+      type: header
+      header: Authorization   # default when type=header
+      value: Bearer <token>   # alternatively: %env(PRIVATE_REPO_AUTH_TOKEN)%
+  - uri: https://10.153.1.1/assets/
+    id: internal_repo
+    auth:
+      type: basic
+      user: user
+      password: password      # can also use env placeholders here
+    cache: false              # default: true
+  - uri: assets/dev           # local path, resolved against the working directory
+    enabled: false            # default: true
+```
+
+Each repository needs at least a `uri` attribute.
+It can either be a URI or a local file path.
+Please note that the trailing slash at the end of the source is implicit; the loader will add it automatically if it's missing.
+
+Repositories also require an identity (e.g. for cache storage).
+The repository id is `SHA256(normalize(uri))` by default, but you can also specify a custom `id` field (unique among specified repositories).
+If you use a [placeholder](#placeholders) in the uri, the id is computed before it is resolved.
+
+The order in which repositories are defined determines the priority in case multiple repositories have the same artifacts.
+First = highest priority.
+
+### Placeholders
+String fields, like `auth.value` can use placeholders in the form of `%f(x)%`, where `f` can be:
+- `env` for putting the value of the env variable `x`, skipping the repo with an error if it is unset
+- `file` for putting the content of the file `x`, skipping the repo with an error if the file cannot be read
+
+For file placeholders, the one final newline is removed if there is one.
+Relative files are resolved against the programs working directory.
+
+If you want to escape the `%` character, please use `%%`.
+
+## Credentials
+Secrets like auth header values are only sent to the origin; they are dropped on redirect to another site for HTTP sources.
+
+Credentials should also never appear in log messages or `toString()` impl.
+
+## Repository auth
+Repository authentication is configurable on a per-repository basis.
+
+Supported methods include:
+- HTTP basic auth
+- HTTP header (e.g. Authorization)
+
+If a repository is accessed via plain HTTP **AND** also has auth configured, it will be rejected (auth only for https).
+The following addresses are exempt from this:
+- `localhost`
+- `127.0.0.1`
+- `::1`
+
+Auth tokens can be configured in the [client config](#client-config) and may use placeholders like `%env(SECRET_ENV_VAR)%` or `%file(/path/to/secret)%`.
+
 ## Caching
 Assets may be cached locally. 
 This is useful to prevent re-fetches from remote repos.
@@ -142,7 +209,9 @@ Repositories accessed via HTTP can optionally add Cache-Control HTTP headers in 
 Clients are free to utilize or ignore these headers.
 See RFC 9111.
 
-### Recommendation
+Local repositories, i.e. with a `file://` or local file path source, should not be cached.
+
+### Implementation recommendation
 Store asset files of versioned files indefinitely.
 Each repo needs an individual local cache, because of listing files (each repo may have its own version).
 For asset.yml manifest files, store a sidecar file that tracks: fetchedAt, etag, lastModified, maxAge.
@@ -158,4 +227,3 @@ This requires no specifics from the file server, though the file server should i
 Optionally, if the server supports it, default cache settings can be set:
 - Version paths: Cache-Control: public, max-age=31536000, immutable (or private for private repos)
 - asset.yml: Cache-Control: max-age=3600 (or no-cache), including a content-hash ETag
-- 
