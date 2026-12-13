@@ -7,6 +7,7 @@ import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.api.io.TempDir
 import org.slf4j.LoggerFactory
 import work.lclpnet.gaco.assetv2.config.AssetRepoConfig
+import work.lclpnet.gaco.assetv2.config.RepositoryAuth
 import work.lclpnet.gaco.assetv2.config.RepositoryConfig
 import java.net.URI
 import java.nio.file.Path
@@ -155,5 +156,21 @@ class AssetServiceFactoryTest {
         assertThrows<IllegalArgumentException> {
             factory().create(config(), provides = mapOf("x" to 1.5))
         }
+    }
+
+    @Test
+    fun create_plainHttpWithAuth_skipped() {
+        val auth = RepositoryAuth.Header(value = "Bearer secret")
+
+        val service = factory().create(config(
+            RepositoryConfig("a", "http://a.example/", auth = auth),
+            RepositoryConfig("b", "https://b.example/", auth = auth),
+            RepositoryConfig("c", "http://localhost:8080/", auth = auth),
+        ))
+
+        assertEquals(
+            listOf(URI("https://b.example/"), URI("http://localhost:8080/")),
+            service.repos.map { it.uriTransport.root },
+        )
     }
 }

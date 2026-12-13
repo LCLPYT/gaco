@@ -65,7 +65,12 @@ class AssetServiceFactory @JvmOverloads constructor(
             return null
         }
 
-        val transport = UriRepoTransport(root, logger, createCache(config, root))
+        val transport = try {
+            UriRepoTransport(root, logger, createCache(config, root), config.auth)
+        } catch (e: IllegalArgumentException) {
+            logger.error("Skipping asset repository {}: {}", config.id, e.message)
+            return null
+        }
 
         return AssetRepo(transport, logger)
     }
