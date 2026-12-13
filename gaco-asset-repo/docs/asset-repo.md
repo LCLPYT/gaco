@@ -144,13 +144,13 @@ repositories:
     auth:
       type: header
       header: Authorization   # default when type=header
-      value: Bearer <token>   # alternatively: %env(PRIVATE_REPO_AUTH_TOKEN)%
+      value: Bearer ${env:PRIVATE_REPO_AUTH_TOKEN}
   - uri: https://10.153.1.1/assets/
     id: internal_repo
     auth:
       type: basic
       user: user
-      password: password      # can also use env placeholders here
+      password: ${file:/run/secrets/internal_repo}
     cache: false              # default: true
   - uri: assets/dev           # local path, resolved against the working directory
     enabled: false            # default: true
@@ -168,14 +168,47 @@ The order in which repositories are defined determines the priority in case mult
 First = highest priority.
 
 ### Placeholders
-String fields, like `auth.value` can use placeholders in the form of `%f(x)%`, where `f` can be:
-- `env` for putting the value of the env variable `x`, skipping the repo with an error if it is unset
-- `file` for putting the content of the file `x`, skipping the repo with an error if the file cannot be read
+String values in the client config can use placeholders in the form `${prefix:name}`.
+The syntax follows the conventions of Apache Commons Text `StringSubstitutor`:
 
-For file placeholders, the one final newline is removed if there is one.
-Relative files are resolved against the programs working directory.
+| Placeholder             | Resolves to                                                    |
+|-------------------------|----------------------------------------------------------------|
+| `${env:NAME}`           | the value of the environment variable `NAME`                   |
+| `${file:/path/to/file}` | the content of the file, read as UTF-8                         |
+| `${env:NAME:-fallback}` | the value of `NAME`, or `fallback` if it is unset              |
+| `${env:NAME:-}`         | the value of `NAME`, or an empty string if it is unset         |
+| `$${...}`               | the literal text `${...}` (escape)                             |
 
-If you want to escape the `%` character, please use `%%`.
+```yml
+value: Bearer ${env:PRIVATE_REPO_AUTH_TOKEN}
+password: ${file:/run/secrets/internal_repo}
+```
+
+Rules:
+- Only the `env` and `file` prefixes are supported. Any other prefix, or a placeholder without a prefix, is an error.
+- If a placeholder without a default cannot be resolved (unset env variable, unreadable file), the repo is skipped with an error.
+- For file placeholders, the one final newline is removed if there is one.
+  Relative files are resolved against the program's working directory.
+- Placeholders are substituted in the parsed YAML values.
+- Substitution is a single pass: resolved values are inserted as-is and never expanded again, and placeholders cannot be nested.
+- Placeholders are only resolved in the local client config, never in data fetched from a repository (`asset.yml`, `index.yml`, properties, ...).
+
+#### Implementation notes
+Use `StringSubstitutor` with an interpolator limited to the two supported lookups:
+
+```java
+StringLookup lookup = StringLookupFactory.INSTANCE.interpolatorStringLookup(
+        Map.of("env", envLookup, "file", fileLookup), null, false);
+
+StringSubstitutor substitutor = new StringSubstitutor(lookup)
+        .setEnableUndefinedVariableException(true)
+        .setEnableSubstitutionInVariables(false)
+        .setDisableSubstitutionInValues(true);
+```
+
+Never use `StringSubstitutor.createInterpolator()` or the default lookups.
+Open-ended lookups such as `script`, `dns` or `url` were the cause of CVE-2022-42889 ("Text4Shell").
+`fileLookup` should be a custom `StringLookup`, because Commons Text's built-in file lookup expects `${file:UTF-8:path}` and does not strip the final newline.
 
 ## Credentials
 Secrets like auth header values are only sent to the origin; they are dropped on redirect to another site for HTTP sources.
@@ -195,7 +228,7 @@ The following addresses are exempt from this:
 - `127.0.0.1`
 - `::1`
 
-Auth tokens can be configured in the [client config](#client-config) and may use placeholders like `%env(SECRET_ENV_VAR)%` or `%file(/path/to/secret)%`.
+Auth tokens can be configured in the [client config](#client-config) and may use [placeholders](#placeholders) like `${env:SECRET_ENV_VAR}` or `${file:/path/to/secret}`.
 
 ## Caching
 Assets may be cached locally. 
