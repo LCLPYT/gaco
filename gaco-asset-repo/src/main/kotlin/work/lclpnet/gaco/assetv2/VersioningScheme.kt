@@ -2,6 +2,7 @@ package work.lclpnet.gaco.assetv2
 
 import net.fabricmc.loader.api.SemanticVersion
 import net.fabricmc.loader.api.Version
+import net.fabricmc.loader.api.VersionParsingException
 
 sealed interface VersioningScheme<T : Any> {
 
@@ -46,7 +47,11 @@ sealed interface VersioningScheme<T : Any> {
         fun detect(x: Any): VersioningScheme<out Any>? = when (x) {
             is Int -> IntScheme
             is String if x.toIntOrNull() != null -> IntScheme
-            is String if SemanticVersion.parse(x) != null -> SemverScheme
+            is String if try {
+                SemanticVersion.parse(x) != null
+            } catch (_: VersionParsingException) {
+                false
+            } -> SemverScheme
             else -> null
         }
     }
