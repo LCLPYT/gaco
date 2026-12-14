@@ -78,15 +78,17 @@ class AssetService(
      * Fetch a listing of assets at the given path.
      * Merges listings from each repository.
      * @param assetPath The path to the asset listing.
-     * @return A [ResolvedListing], with all matching assets from all repositories.
-     * @throws IllegalArgumentException If [assetPath] is not a valid asset path.
+     * @return A [ResolvedListing] of all matching assets from all repositories or an error result if something failed.
      */
-    suspend fun getListing(assetPath: String): ResolvedListing {
+    suspend fun getListing(assetPath: String): AssetListingResult {
         logger.debug("AssetService::getListing {}", assetPath)
 
         val assetPath = normalizeAssetPath(assetPath)
 
-        assetPathError(assetPath)?.let { throw IllegalArgumentException(it) }
+        assetPathError(assetPath)?.let { reason ->
+            logger.debug("AssetService::getListing invalid path: {}", reason)
+            return AssetListingResult.InvalidPath(reason)
+        }
 
         // fetch listing from every repo in parallel
         val repoListings = coroutineScope {
@@ -121,7 +123,7 @@ class AssetService(
             logger.debug("AssetService::getListing excluded {} items", deduped.size - filtered.size)
         }
 
-        return ResolvedListing(filtered)
+        return AssetListingResult.Success(ResolvedListing(filtered))
     }
 
     private suspend fun resolveAsset(path: String): AssetResolveResult {
@@ -368,6 +370,12 @@ sealed interface AssetFetchResult {
     object RepoUnavailable : AssetFetchResult
     /** The asset path or file path is invalid, e.g. it contains `..` or a reserved name. */
     data class InvalidPath(val reason: String) : AssetFetchResult
+}
+
+sealed interface AssetListingResult {
+    data class Success(val listing: ResolvedListing) : AssetListingResult
+    /** The asset path is invalid, e.g. it contains `..` or a reserved name. */
+    data class InvalidPath(val reason: String) : AssetListingResult
 }
 
 private sealed interface AssetResolveResult {

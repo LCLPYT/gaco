@@ -41,7 +41,7 @@ class AssetServiceTest {
         val repo = repo(minimalRoot)
         val service = AssetService(repos = listOf(repo), logger = logger)
 
-        val res = service.getListing("maps/spleef")
+        val res = service.getListing("maps/spleef").listing()
 
         val expected = ResolvedListing(items = setOf(
             ResolvedListingItem(
@@ -63,7 +63,7 @@ class AssetServiceTest {
         // listing v3 requires minecraft >=26.3
         val service = service(advanced, provides = mapOf("minecraft" to "26.3"))
 
-        val res = service.getListing("maps/spleef")
+        val res = service.getListing("maps/spleef").listing()
 
         val items = res.items.associateBy { it.item.asset }
         assertEquals(setOf("maps/spleef/arena", "maps/spleef/snow_valley"), items.keys)
@@ -132,7 +132,7 @@ class AssetServiceTest {
     fun missingAssetYml_getListing_empty() = runTest {
         val service = service(repo(minimalRoot))
 
-        val res = service.getListing("maps/does_not_exist")
+        val res = service.getListing("maps/does_not_exist").listing()
 
         assertEquals(ResolvedListing(items = setOf()), res)
     }
@@ -142,7 +142,7 @@ class AssetServiceTest {
         // advanced/maps/tnt_run/asset.yml exists, but @1/index.yml does not
         val service = service(repo(advancedRoot))
 
-        val res = service.getListing("maps/tnt_run")
+        val res = service.getListing("maps/tnt_run").listing()
 
         assertEquals(ResolvedListing(items = setOf()), res)
     }
@@ -217,7 +217,7 @@ class AssetServiceTest {
         val minimal = repo(minimalRoot)
         val service = service(advanced, minimal)
 
-        val res = service.getListing("maps/parkour")
+        val res = service.getListing("maps/parkour").listing()
 
         val items = res.items.associateBy { it.item.asset }
         assertEquals(setOf("maps/parkour/tower", "maps/parkour/jungle", "maps/parkour/cave"), items.keys)
@@ -250,7 +250,7 @@ class AssetServiceTest {
         val minimal = repo(minimalRoot)
         val service = service(minimal, advanced)
 
-        val res = service.getListing("maps/parkour")
+        val res = service.getListing("maps/parkour").listing()
 
         val expected = ResolvedListing(items = setOf(
             ResolvedListingItem(ListingItem("maps/parkour/tower"), minimal),
@@ -266,7 +266,7 @@ class AssetServiceTest {
         val advanced = repo(advancedRoot)
         val service = service(advanced, repo(minimalRoot))
 
-        val res = service.getListing("maps/spleef")
+        val res = service.getListing("maps/spleef").listing()
 
         assertEquals(setOf("maps/spleef/arena", "maps/spleef/snow_valley"), res.items.map { it.item.asset }.toSet())
         assertEquals(2, res.items.size, "Every asset should be listed exactly once")
@@ -279,7 +279,7 @@ class AssetServiceTest {
         val minimal = repo(minimalRoot)
         val service = service(repo(advancedRoot), minimal)
 
-        val res = service.getListing("maps/tnt_run")
+        val res = service.getListing("maps/tnt_run").listing()
 
         val expected = ResolvedListing(items = setOf(
             ResolvedListingItem(ListingItem("maps/tnt_run/desert"), minimal),
@@ -302,7 +302,7 @@ class AssetServiceTest {
         val minimal = repo(minimalRoot)
         val service = service(unreachableRepo(), minimal)
 
-        val res = service.getListing("maps/spleef")
+        val res = service.getListing("maps/spleef").listing()
 
         val expected = ResolvedListing(items = setOf(
             ResolvedListingItem(ListingItem("maps/spleef/arena"), minimal),
@@ -317,7 +317,7 @@ class AssetServiceTest {
         val service = service(unreachableRepo())
 
         assertSame(AssetFetchResult.RepoUnavailable, service.get("maps/spleef/arena", "map.txt"))
-        assertEquals(ResolvedListing(items = setOf()), service.getListing("maps/spleef"))
+        assertEquals(ResolvedListing(items = setOf()), service.getListing("maps/spleef").listing())
     }
 
     @Test
@@ -359,7 +359,7 @@ class AssetServiceTest {
         val minimal = repo(minimalRoot)
         val service = service(repo(nonExistentRoot), minimal)
 
-        val res = service.getListing("maps/tnt_run")
+        val res = service.getListing("maps/tnt_run").listing()
 
         val expected = ResolvedListing(items = setOf(
             ResolvedListingItem(ListingItem("maps/tnt_run/desert"), minimal),
@@ -443,11 +443,11 @@ class AssetServiceTest {
         // only v3 has properties for snow_valley
         val advanced = repo(advancedRoot)
 
-        val old = service(advanced, provides = mapOf("minecraft" to "26.2")).getListing("maps/spleef")
+        val old = service(advanced, provides = mapOf("minecraft" to "26.2")).getListing("maps/spleef").listing()
         val oldSnowValley = old.items.single { it.item.asset == "maps/spleef/snow_valley" }
         assertEquals(mapOf<String, Any?>(), oldSnowValley.item.properties)
 
-        val new = service(advanced, provides = mapOf("minecraft" to "26.3")).getListing("maps/spleef")
+        val new = service(advanced, provides = mapOf("minecraft" to "26.3")).getListing("maps/spleef").listing()
         val newSnowValley = new.items.single { it.item.asset == "maps/spleef/snow_valley" }
         assertEquals("minecraft:snow_block", newSnowValley.item.properties["icon"])
     }
@@ -523,7 +523,7 @@ class AssetServiceTest {
         val minimal = repo(minimalRoot)
         val service = service(minimal, locks = listOf(AssetLock("maps/spleef", "1", repo = "minimal")))
 
-        val res = service.getListing("maps/spleef")
+        val res = service.getListing("maps/spleef").listing()
 
         assertEquals(ResolvedListing(setOf(ResolvedListingItem(ListingItem("maps/spleef/arena"), minimal))), res)
     }
@@ -533,7 +533,7 @@ class AssetServiceTest {
         val minimal = repo(minimalRoot)
         val service = service(repo(advancedRoot), minimal, locks = listOf(AssetLock("maps/spleef", "9", repo = "advanced")))
 
-        val res = service.getListing("maps/spleef")
+        val res = service.getListing("maps/spleef").listing()
 
         assertEquals(setOf("maps/spleef/arena", "maps/spleef/snow_valley"), res.items.map { it.item.asset }.toSet())
         assertTrue(res.items.all { it.repo === minimal })
@@ -543,7 +543,7 @@ class AssetServiceTest {
     fun exclude_getListing_exactPath() = runTest {
         val service = service(repo(minimalRoot), exclude = listOf("maps/spleef/arena"))
 
-        val res = service.getListing("maps/spleef")
+        val res = service.getListing("maps/spleef").listing()
 
         assertEquals(listOf("maps/spleef/snow_valley"), res.items.map { it.item.asset })
     }
@@ -552,7 +552,7 @@ class AssetServiceTest {
     fun exclude_getListing_glob() = runTest {
         val service = service(repo(minimalRoot), exclude = listOf("maps/parkour/*e*"))
 
-        val res = service.getListing("maps/parkour")
+        val res = service.getListing("maps/parkour").listing()
 
         // tower, jungle and cave contain an "e"
         assertEquals(setOf<String>(), res.items.map { it.item.asset }.toSet())
@@ -562,7 +562,7 @@ class AssetServiceTest {
     fun exclude_get_stillFetchable() = runTest {
         val service = service(repo(minimalRoot), exclude = listOf("maps/**"))
 
-        assertEquals(setOf<ResolvedListingItem>(), service.getListing("maps/spleef").items)
+        assertEquals(setOf<ResolvedListingItem>(), service.getListing("maps/spleef").listing().items)
         assertEquals("This is map 'arena', version 2", service.get("maps/spleef/arena", "map.txt").readText())
     }
 
@@ -598,11 +598,11 @@ class AssetServiceTest {
     }
 
     @Test
-    fun invalidPath_getListing_throws() = runTest {
+    fun invalidPath_getListing_invalidPath() = runTest {
         val service = service(repo(minimalRoot))
 
-        assertThrows(IllegalArgumentException::class.java) { kotlinx.coroutines.runBlocking { service.getListing("maps/../maps/spleef") } }
-        assertThrows(IllegalArgumentException::class.java) { kotlinx.coroutines.runBlocking { service.getListing("maps/spleef/@1") } }
+        assertInstanceOf(AssetListingResult.InvalidPath::class.java, service.getListing("maps/../maps/spleef"))
+        assertInstanceOf(AssetListingResult.InvalidPath::class.java, service.getListing("maps/spleef/@1"))
     }
 
     @Test
@@ -610,7 +610,7 @@ class AssetServiceTest {
         val broken = repo(brokenRoot)
         val service = service(broken)
 
-        val res = service.getListing("maps/parkour")
+        val res = service.getListing("maps/parkour").listing()
 
         assertEquals(ResolvedListing(items = setOf(ResolvedListingItem(ListingItem("maps/parkour/canyon"), broken))), res)
     }
@@ -620,7 +620,7 @@ class AssetServiceTest {
         val minimal = repo(minimalRoot)
         val service = service(repo(brokenRoot), minimal)
 
-        val res = service.getListing("maps/spleef")
+        val res = service.getListing("maps/spleef").listing()
 
         val expected = ResolvedListing(items = setOf(
             ResolvedListingItem(ListingItem("maps/spleef/arena"), minimal),
@@ -662,7 +662,7 @@ class AssetServiceTest {
         val lenient = repo(lenientRoot)
         val service = service(lenient)
 
-        val res = service.getListing("maps/extras")
+        val res = service.getListing("maps/extras").listing()
 
         assertEquals(ResolvedListing(items = setOf(ResolvedListingItem(ListingItem("maps/extra"), lenient))), res)
     }
@@ -708,6 +708,9 @@ class AssetServiceTest {
             success.data.use { it.readAllBytes().decodeToString() }
         }
     }
+
+    private fun AssetListingResult.listing(): ResolvedListing =
+        assertInstanceOf(AssetListingResult.Success::class.java, this).listing
 
     /**
      * Simulates a repo that can't be accessed, e.g. due to network issues.

@@ -225,6 +225,6 @@ class AssetServiceFactoryTest {
             exclude = listOf("maps/spleef/arena"),
         ))
 
-        assertEquals(listOf("maps/spleef/snow_valley"), service.getListing("maps/spleef").items.map { it.item.asset })
+        assertEquals(listOf("maps/spleef/snow_valley"), (service.getListing("maps/spleef") as AssetListingResult.Success).listing.items.map { it.item.asset })
     }
 }
