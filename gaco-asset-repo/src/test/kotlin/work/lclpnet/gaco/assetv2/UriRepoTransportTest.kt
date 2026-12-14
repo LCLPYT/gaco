@@ -87,6 +87,13 @@ class UriRepoTransportTest {
     }
 
     @Test
+    fun unsupportedScheme_throws() {
+        for (root in listOf("jar:file:/repo.jar!/assets/", "ftp://example.com/repo/", "mailto:someone@example.com", "custom:/repo/")) {
+            assertThrows(IllegalArgumentException::class.java, { transport(URI(root)) }, root)
+        }
+    }
+
+    @Test
     fun root_withoutTrailingSlash_slashAdded() {
         assertEquals(URI("http://example.com/repo/"), transport(URI("http://example.com/repo")).root)
         assertEquals(URI("http://example.com/repo/"), transport(URI("http://example.com/repo/")).root)

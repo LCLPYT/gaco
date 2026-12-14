@@ -25,8 +25,7 @@ import kotlin.time.toJavaDuration
  * A [RepoTransport] for `file:` and `http(s):` URIs.
  *
  * @param auth Credentials sent with HTTP requests to the origin of [root].
- * @throws IllegalArgumentException If [auth] is set for a plain `http:` root that is not a loopback address,
- * or if the auth header is invalid.
+ * @throws IllegalArgumentException If the uri scheme is not supported, or if [auth] is set for a plain `http:` root that is not a loopback address, or if the auth header is invalid.
  */
 class UriRepoTransport(
     root: URI,
@@ -34,6 +33,13 @@ class UriRepoTransport(
     val cache: RepoCache? = null,
     auth: RepositoryAuth? = null,
 ) : RepoTransport {
+
+    init {
+        // validated before anything else, so that only hierarchical file and http(s) URIs are handled below
+        require(root.scheme?.lowercase() in SUPPORTED_SCHEMES && !root.isOpaque) {
+            "Unsupported repository uri scheme '${root.scheme}', supported are: ${SUPPORTED_SCHEMES.joinToString()}"
+        }
+    }
 
     val root: URI = if (root.rawPath.endsWith("/")) {
         root
@@ -51,7 +57,7 @@ class UriRepoTransport(
                 "http" -> require(isLoopback(this.root.host)) {
                     "Auth is only allowed for https repositories, or http on localhost: ${this.root.redacted}"
                 }
-                else -> logger.warn("{} has auth configured, which is ignored for non-HTTP repositories", this)
+                else -> logger.warn("{} has auth configured, which is ignored for local repositories", this)
             }
 
             // validate header name by trying java.net.http
@@ -100,9 +106,7 @@ class UriRepoTransport(
             openHttp(path, uri)
         }
 
-        else -> withContext(Dispatchers.IO) {
-            uri.toURL().openStream()
-        }
+        else -> throw IllegalStateException("Unsupported uri scheme: ${uri.scheme}")
     }
 
     private suspend fun openHttp(path: String, uri: URI): InputStream? {
@@ -267,6 +271,7 @@ class UriRepoTransport(
 
     companion object {
         private const val MAX_REDIRECTS = 5
+        private val SUPPORTED_SCHEMES = setOf("file", "http", "https")
         private val REDIRECT_CODES = setOf(301, 302, 303, 307, 308)
         private val LOOPBACK_HOSTS = setOf("localhost", "127.0.0.1", "::1", "[::1]")
 

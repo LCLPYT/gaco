@@ -39,25 +39,39 @@ class AssetService(
             return AssetFetchResult.InvalidPath(reason)
         }
 
-        val resolved = when (val res = resolveAsset(assetPath)) {
-            is AssetResolveResult.Success -> res.resolved
+        val candidates = when (val res = resolveAsset(assetPath)) {
+            is AssetResolveResult.Success -> res.candidates
             is AssetResolveResult.AssetNotFound -> return AssetFetchResult.AssetNotFound
             is AssetResolveResult.NoCompatibleVersionFound -> return AssetFetchResult.NoCompatibleVersionFound
             is AssetResolveResult.LockedVersionUnavailable -> return AssetFetchResult.LockedVersionUnavailable
+            is AssetResolveResult.RepoUnavailable -> return AssetFetchResult.RepoUnavailable
         }
 
-        logger.debug("AssetService::get resolved asset {}", resolved)
+        logger.debug("AssetService::get resolved asset {}", candidates.first())
 
-        val path = resolved.filePath(file)
+        // the resolved version has identical content in every repository that provides it (assumption by spec).
+        // if a repository fails, the file can be fetched from the next one.
+        for (resolved in candidates) {
+            val path = resolved.filePath(file)
 
-        val data = resolved.repo.getFile(path) ?: run {
-            logger.debug("AssetService::get file {} not found for asset {}", file, resolved)
-            return AssetFetchResult.FileNotFound
+            val data = try {
+                resolved.repo.getFile(path)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                logger.error("Asset repository {} failed to fetch {}", resolved.repo.id, path, e)
+                continue
+            } ?: run {
+                logger.debug("AssetService::get file {} not found for asset {}", file, resolved)
+                return AssetFetchResult.FileNotFound
+            }
+
+            logger.debug("AssetService::get successfully fetched {} from repo {}", path, resolved.repo)
+
+            return AssetFetchResult.Success(data)
         }
 
-        logger.debug("AssetService::get successfully fetched {}", path)
-
-        return AssetFetchResult.Success(data)
+        return AssetFetchResult.RepoUnavailable
     }
 
     /**
@@ -117,7 +131,7 @@ class AssetService(
         val assetResults = coroutineScope {
             repos.map { repo ->
                 async {
-                    guardRepo(repo, "resolve asset $path", RepoAssetResult.AssetNotFound) {
+                    guardRepo(repo, "resolve asset $path", RepoAssetResult.RepoUnavailable) {
                         resolveAssetFromRepo(repo, path)
                     }
                 }
@@ -127,10 +141,12 @@ class AssetService(
         val resolvedAssets = assetResults.filterIsInstance<RepoAssetResult.Success>().map { it.resolved }
 
         if (resolvedAssets.isEmpty()) {
+            val repoUnavailable = assetResults.any { it == RepoAssetResult.RepoUnavailable }
             val lockUnavailable = assetResults.any { it == RepoAssetResult.LockedVersionUnavailable }
             val noneCompatible = assetResults.any { it == RepoAssetResult.NoCompatibleVersionFound }
 
             return when {
+                repoUnavailable -> AssetResolveResult.RepoUnavailable
                 lockUnavailable -> AssetResolveResult.LockedVersionUnavailable
                 noneCompatible -> AssetResolveResult.NoCompatibleVersionFound
                 else -> AssetResolveResult.AssetNotFound
@@ -158,7 +174,12 @@ class AssetService(
             scheme.compareRaw(x.version.id, y.version.id)
         }
 
-        return AssetResolveResult.Success(latestAsset)
+        // other repositories that provide the same version, in priority order
+        val alternatives = comparable.filter {
+            it !== latestAsset && scheme.compareRaw(it.version.id, latestAsset.version.id) == 0
+        }
+
+        return AssetResolveResult.Success(listOf(latestAsset) + alternatives)
     }
 
     private suspend fun resolveAssetFromRepo(
@@ -343,15 +364,19 @@ sealed interface AssetFetchResult {
     object FileNotFound : AssetFetchResult
     /** The asset is locked to a version that doesn't exist or doesn't satisfy its constraints in any repository. */
     object LockedVersionUnavailable : AssetFetchResult
+    /** A repository failed (e.g. it is unreachable) and no other repository could provide the asset. */
+    object RepoUnavailable : AssetFetchResult
     /** The asset path or file path is invalid, e.g. it contains `..` or a reserved name. */
     data class InvalidPath(val reason: String) : AssetFetchResult
 }
 
 private sealed interface AssetResolveResult {
-    data class Success(val resolved: ResolvedAsset) : AssetResolveResult
+    /** @param candidates Repositories providing the resolved version, in priority order. */
+    data class Success(val candidates: List<ResolvedAsset>) : AssetResolveResult
     object AssetNotFound : AssetResolveResult
     object NoCompatibleVersionFound : AssetResolveResult
     object LockedVersionUnavailable : AssetResolveResult
+    object RepoUnavailable : AssetResolveResult
 }
 
 private data class RepoListing(
@@ -364,4 +389,5 @@ private sealed interface RepoAssetResult {
     object AssetNotFound : RepoAssetResult
     object NoCompatibleVersionFound : RepoAssetResult
     object LockedVersionUnavailable : RepoAssetResult
+    object RepoUnavailable : RepoAssetResult
 }

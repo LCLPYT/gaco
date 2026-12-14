@@ -313,11 +313,36 @@ class AssetServiceTest {
     }
 
     @Test
-    fun unreachableRepo_only_assetNotFound() = runTest {
+    fun unreachableRepo_only_repoUnavailable() = runTest {
         val service = service(unreachableRepo())
 
-        assertSame(AssetFetchResult.AssetNotFound, service.get("maps/spleef/arena", "map.txt"))
+        assertSame(AssetFetchResult.RepoUnavailable, service.get("maps/spleef/arena", "map.txt"))
         assertEquals(ResolvedListing(items = setOf()), service.getListing("maps/spleef"))
+    }
+
+    @Test
+    fun unreachableRepo_assetMissingElsewhere_repoUnavailable() = runTest {
+        // the unreachable repo might provide the asset, so "not found" would be wrong
+        val service = service(unreachableRepo(), repo(minimalRoot))
+
+        assertSame(AssetFetchResult.RepoUnavailable, service.get("maps/parkour/does_not_exist", "map.txt"))
+    }
+
+    @Test
+    fun failingFileFetch_get_sameVersionFromOtherRepo() = runTest {
+        // both repos provide arena version 2. the first one fails to serve its files
+        val service = service(failingFilesRepo(minimalRoot), repo(advancedRoot), provides = mapOf("minecraft" to "26.3"))
+
+        val res = service.get("maps/spleef/arena", "map.txt")
+
+        assertEquals(advancedRoot.resolve("maps/spleef/arena/@2/map.txt").toFile().readText(), res.readText())
+    }
+
+    @Test
+    fun failingFileFetch_noOtherRepoWithSameVersion_repoUnavailable() = runTest {
+        val service = service(failingFilesRepo(minimalRoot))
+
+        assertSame(AssetFetchResult.RepoUnavailable, service.get("maps/spleef/arena", "map.txt"))
     }
 
     @Test
@@ -645,6 +670,23 @@ class AssetServiceTest {
     private fun repo(root: Path, id: String = root.fileName.toString()) = AssetRepo(id, UriRepoTransport(root.toUri(), logger), logger)
 
     private fun unreachableRepo() = AssetRepo("unreachable", UnreachableRepoTransport(), logger)
+
+    /** A repo that serves `asset.yml` files, but fails to fetch any file of an asset version. */
+    private fun failingFilesRepo(root: Path): AssetRepo {
+        val delegate = UriRepoTransport(root.toUri(), logger)
+
+        val transport = object : RepoTransport {
+            override suspend fun getFile(path: String): InputStream? {
+                if (path.split('/').any { it.startsWith('@') }) {
+                    throw IOException("Simulated failure while fetching file $path")
+                }
+
+                return delegate.getFile(path)
+            }
+        }
+
+        return AssetRepo("failing_files", transport, logger)
+    }
 
     private fun service(
         vararg repos: AssetRepo,
