@@ -1,6 +1,5 @@
 package work.lclpnet.gaco.assetv2
 
-import com.charleskorn.kaml.Yaml
 import com.charleskorn.kaml.decodeFromStream
 import kotlinx.coroutines.*
 import org.slf4j.Logger
@@ -33,7 +32,14 @@ class AssetService(
     suspend fun get(asset: String, file: String): AssetFetchResult {
         logger.debug("AssetService::get {} {}", asset, file)
 
-        val resolved = when (val res = resolveAsset(asset)) {
+        val assetPath = normalizeAssetPath(asset)
+
+        (assetPathError(assetPath) ?: repoPathError(file))?.let { reason ->
+            logger.debug("AssetService::get invalid path: {}", reason)
+            return AssetFetchResult.InvalidPath(reason)
+        }
+
+        val resolved = when (val res = resolveAsset(assetPath)) {
             is AssetResolveResult.Success -> res.resolved
             is AssetResolveResult.AssetNotFound -> return AssetFetchResult.AssetNotFound
             is AssetResolveResult.NoCompatibleVersionFound -> return AssetFetchResult.NoCompatibleVersionFound
@@ -59,15 +65,22 @@ class AssetService(
      * Merges listings from each repository.
      * @param assetPath The path to the asset listing.
      * @return A [ResolvedListing], with all matching assets from all repositories.
+     * @throws IllegalArgumentException If [assetPath] is not a valid asset path.
      */
     suspend fun getListing(assetPath: String): ResolvedListing {
         logger.debug("AssetService::getListing {}", assetPath)
-        
+
+        val assetPath = normalizeAssetPath(assetPath)
+
+        assetPathError(assetPath)?.let { throw IllegalArgumentException(it) }
+
         // fetch listing from every repo in parallel
         val repoListings = coroutineScope {
             repos.map { repo ->
                 async {
-                    getListingFromRepo(repo, assetPath)
+                    guardRepo(repo, "fetch listing $assetPath", null) {
+                        getListingFromRepo(repo, assetPath)
+                    }
                 }
             }.awaitAll().filterNotNull()
         }
@@ -104,7 +117,9 @@ class AssetService(
         val assetResults = coroutineScope {
             repos.map { repo ->
                 async {
-                    resolveAssetFromRepo(repo, path)
+                    guardRepo(repo, "resolve asset $path", RepoAssetResult.AssetNotFound) {
+                        resolveAssetFromRepo(repo, path)
+                    }
                 }
             }.awaitAll()
         }
@@ -122,12 +137,25 @@ class AssetService(
             }
         }
 
-        // now pick latest asset among all repos
-        val versionComparator = versionComparator(resolvedAssets.map { it.version }, logger)
-            ?: throw IllegalStateException("Impossible state: Expected a version comparator for non empty version list")
+        // repositories should use the same versioning scheme for an asset. If they don't, the first repo's scheme wins
+        val first = resolvedAssets.first()
+        val scheme = VersioningScheme.detect(first.version.id)
+            ?: throw IllegalStateException("Impossible state: Resolved version ${first.version.id} has no versioning scheme")
 
-        val latestAsset = resolvedAssets.maxWith { x, y ->
-            versionComparator.compare(x.version, y.version)
+        val comparable = resolvedAssets.filter { candidate ->
+            (VersioningScheme.detect(candidate.version.id) == scheme).also { sameScheme ->
+                if (!sameScheme) {
+                    logger.warn(
+                        "Ignoring version {} of asset {} in asset repository {}, as repository {} uses a different versioning scheme for it",
+                        candidate.version.id, path, candidate.repo.id, first.repo.id,
+                    )
+                }
+            }
+        }
+
+        // now pick latest asset among all repos. maxWith keeps the first maximum
+        val latestAsset = comparable.maxWith { x, y ->
+            scheme.compareRaw(x.version.id, y.version.id)
         }
 
         return AssetResolveResult.Success(latestAsset)
@@ -137,17 +165,7 @@ class AssetService(
         repo: AssetRepo,
         path: String
     ): RepoAssetResult {
-        val asset = try {
-            repo.getAsset(path)
-        } catch (e: Throwable) {
-            if (e is CancellationException) {
-                throw e
-            }
-
-            logger.error("AssetService::resolveAsset failed to request asset {} from repo {}", path, repo, e)
-
-            return RepoAssetResult.AssetNotFound
-        } ?: run {
+        val asset = repo.getAsset(path) ?: run {
             logger.debug("AssetService::resolveAsset didn't find asset {} in repo {}", path, repo)
             return RepoAssetResult.AssetNotFound
         }
@@ -179,17 +197,7 @@ class AssetService(
         repo: AssetRepo,
         assetPath: String,
     ): RepoListing? {
-        val asset = try {
-            repo.getAsset(assetPath)
-        } catch (e: Throwable) {
-            if (e is CancellationException) {
-                throw e
-            }
-
-            logger.error("AssetService::getListing failed to request asset {} from repo {}", assetPath, repo, e)
-
-            return null
-        } ?: run {
+        val asset = repo.getAsset(assetPath) ?: run {
             logger.debug("AssetService::getListing didn't find asset {} in repo {}", assetPath, repo)
             return null
         }
@@ -218,7 +226,7 @@ class AssetService(
 
         val listing = withContext(Dispatchers.IO) {
             repo.getFile(path)?.use {
-                Yaml.default.decodeFromStream<AssetListing>(it)
+                AssetRepo.REPO_YAML.decodeFromStream<AssetListing>(it)
             }
         } ?: run {
             logger.debug("AssetService::getListing listing file {} not found in repo {}", path, repo)
@@ -227,7 +235,29 @@ class AssetService(
 
         logger.debug("AssetService::getListing fetched listing {} from repo {}: {}", assetPath, repo, listing)
 
-        return RepoListing(listing, repo)
+        val validItems = listing.items.filter { item ->
+            val error = assetPathError(normalizeAssetPath(item.asset)) ?: return@filter true
+
+            logger.warn("Ignoring item of listing {} in asset repository {}: {}", assetPath, repo.id, error)
+            false
+        }
+
+        return RepoListing(listing.copy(items = validItems.toSet()), repo)
+    }
+
+    /**
+     * Runs [block] for a single repository.
+     * If it fails, the error is logged and [fallback] is returned
+     */
+    private inline fun <T> guardRepo(repo: AssetRepo, action: String, fallback: T, block: () -> T): T {
+        return try {
+            block()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            logger.error("Asset repository {} failed to {}", repo.id, action, e)
+            fallback
+        }
     }
 
     /**
@@ -313,6 +343,8 @@ sealed interface AssetFetchResult {
     object FileNotFound : AssetFetchResult
     /** The asset is locked to a version that doesn't exist or doesn't satisfy its constraints in any repository. */
     object LockedVersionUnavailable : AssetFetchResult
+    /** The asset path or file path is invalid, e.g. it contains `..` or a reserved name. */
+    data class InvalidPath(val reason: String) : AssetFetchResult
 }
 
 private sealed interface AssetResolveResult {

@@ -1,0 +1,6 @@
+# contains invalid asset paths, which are ignored
+items:
+  - asset: maps/parkour/../../../etc
+  - asset: maps/parkour/@1
+  - asset: maps/parkour/asset.yml
+  - asset: maps/parkour/canyon

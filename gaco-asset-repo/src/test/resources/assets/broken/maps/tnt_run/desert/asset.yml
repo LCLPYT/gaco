@@ -1,0 +1,3 @@
+# semver, while the minimal repo uses int versions for this asset
+versions:
+  - id: 9.0.0

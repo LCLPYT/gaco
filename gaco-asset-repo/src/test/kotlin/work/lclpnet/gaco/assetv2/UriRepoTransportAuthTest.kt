@@ -140,12 +140,12 @@ class UriRepoTransportAuthTest {
     }
 
     @Test
-    fun absolutePath_otherOrigin_noAuth() = runTest {
+    fun absolutePath_otherOrigin_rejected() = runTest {
         other.handler = { TestResponse(200, "other") }
 
-        // root.resolve() of an absolute uri leaves the origin
-        assertEquals("other", transport(bearer).read(other.root.resolve("file.txt").toString()))
-        assertNull(other.requests.single().getFirst("Authorization"))
+        // root.resolve() of an absolute uri would leave the origin, so absolute uris are rejected
+        assertThrows<IllegalArgumentException> { transport(bearer).read(other.root.resolve("file.txt").toString()) }
+        assertTrue(other.requests.isEmpty())
     }
 
     @Test

@@ -1,0 +1,3 @@
+# invalid version id
+versions:
+  - id: "not a version!"

@@ -78,7 +78,7 @@ class AssetRepoConfigParser(
         }
 
         for (repo in skipped) {
-            logger.warn("Skipping asset repository #{} (id={}): {}", repo.index, repo.id ?: "<unknown>", repo.reason)
+            logger.error("Skipping asset repository #{} (id={}): {}", repo.index, repo.id ?: "<unknown>", repo.reason)
         }
 
         return ConfigLoadResult.Success(config, skipped)

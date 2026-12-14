@@ -72,10 +72,13 @@ class UriRepoTransport(
             .build()
     }
 
+    /** @throws IllegalArgumentException If [path] is not a valid repository path, see [repoPathError]. */
     override suspend fun getFile(path: String): InputStream? {
-        logger.info("{}::getFile {}", this, path)
+        logger.debug("{}::getFile {}", this, path)
 
-        val uri = root.resolve(path)
+        repoPathError(path)?.let { throw IllegalArgumentException(it) }
+
+        val uri = root.resolve(encodeRepoPath(path))
 
         return openStream(path, uri)
     }

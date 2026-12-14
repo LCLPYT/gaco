@@ -68,6 +68,25 @@ class UriRepoTransportTest {
     }
 
     @Test
+    fun getFile_invalidPath_throws() = runTest {
+        for (path in listOf("../outside.txt", "sub/../../outside.txt", "/etc/passwd", "//example.com/x", "C:/x", "sub\\file.txt", "")) {
+            for (root in listOf(httpRoot, dir.toUri())) {
+                assertThrows(IllegalArgumentException::class.java, { kotlinx.coroutines.runBlocking { transport(root).getFile(path) } }, path)
+            }
+        }
+    }
+
+    @Test
+    fun getFile_specialCharacters_encoded() = runTest {
+        dir.resolve("sub/my file #1?.txt").writeText("special")
+
+        for (root in listOf(httpRoot, dir.toUri())) {
+            val content = transport(root).getFile("sub/my file #1?.txt")?.use { it.readAllBytes().decodeToString() }
+            assertEquals("special", content, root.toString())
+        }
+    }
+
+    @Test
     fun root_withoutTrailingSlash_slashAdded() {
         assertEquals(URI("http://example.com/repo/"), transport(URI("http://example.com/repo")).root)
         assertEquals(URI("http://example.com/repo/"), transport(URI("http://example.com/repo/")).root)

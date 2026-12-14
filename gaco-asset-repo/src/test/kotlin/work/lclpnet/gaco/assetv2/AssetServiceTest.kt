@@ -20,6 +20,8 @@ class AssetServiceTest {
     val minimalRoot: Path = Path.of("src/test/resources/assets/minimal")
     val advancedRoot: Path = Path.of("src/test/resources/assets/advanced")
     val nonExistentRoot: Path = Path.of("src/test/resources/assets/does_not_exist")
+    val brokenRoot: Path = Path.of("src/test/resources/assets/broken")
+    val lenientRoot: Path = Path.of("src/test/resources/assets/lenient")
     val logger: Logger = LoggerFactory.getLogger(AssetServiceTest::class.java)
 
     @Test
@@ -537,6 +539,107 @@ class AssetServiceTest {
 
         assertEquals(setOf<ResolvedListingItem>(), service.getListing("maps/spleef").items)
         assertEquals("This is map 'arena', version 2", service.get("maps/spleef/arena", "map.txt").readText())
+    }
+
+    @Test
+    fun invalidPath_get_invalidPath() = runTest {
+        val service = service(repo(minimalRoot))
+
+        val invalid = listOf(
+            "../../.." to "etc/passwd",
+            "maps/spleef/arena" to "../../../../etc/passwd",
+            "maps/spleef/arena" to "/etc/passwd",
+            "maps/spleef/arena" to "C:/Windows/win.ini",
+            "maps/spleef/@1" to "index.yml",
+            "maps/spleef/asset.yml" to "map.txt",
+            "maps/INDEX.YML" to "map.txt",
+            "maps//arena" to "map.txt",
+            "" to "map.txt",
+        )
+
+        for ((asset, file) in invalid) {
+            val res = service.get(asset, file)
+            assertInstanceOf(AssetFetchResult.InvalidPath::class.java, res, "get($asset, $file)")
+        }
+    }
+
+    @Test
+    fun surroundingSlashes_get_normalized() = runTest {
+        val service = service(repo(minimalRoot))
+
+        val res = service.get("/maps/spleef/arena/", "map.txt")
+
+        assertEquals("This is map 'arena', version 2", res.readText())
+    }
+
+    @Test
+    fun invalidPath_getListing_throws() = runTest {
+        val service = service(repo(minimalRoot))
+
+        assertThrows(IllegalArgumentException::class.java) { kotlinx.coroutines.runBlocking { service.getListing("maps/../maps/spleef") } }
+        assertThrows(IllegalArgumentException::class.java) { kotlinx.coroutines.runBlocking { service.getListing("maps/spleef/@1") } }
+    }
+
+    @Test
+    fun invalidListingItems_areIgnored() = runTest {
+        val broken = repo(brokenRoot)
+        val service = service(broken)
+
+        val res = service.getListing("maps/parkour")
+
+        assertEquals(ResolvedListing(items = setOf(ResolvedListingItem(ListingItem("maps/parkour/canyon"), broken))), res)
+    }
+
+    @Test
+    fun malformedIndex_getListing_otherReposAreUsed() = runTest {
+        val minimal = repo(minimalRoot)
+        val service = service(repo(brokenRoot), minimal)
+
+        val res = service.getListing("maps/spleef")
+
+        val expected = ResolvedListing(items = setOf(
+            ResolvedListingItem(ListingItem("maps/spleef/arena"), minimal),
+            ResolvedListingItem(ListingItem("maps/spleef/snow_valley"), minimal),
+        ))
+
+        assertEquals(expected, res)
+    }
+
+    @Test
+    fun invalidVersionId_get_otherReposAreUsed() = runTest {
+        val service = service(repo(brokenRoot), repo(minimalRoot))
+
+        val res = service.get("maps/spleef/arena", "map.txt")
+
+        assertEquals("This is map 'arena', version 2", res.readText())
+    }
+
+    @Test
+    fun mixedVersioningSchemes_get_firstRepoSchemeWins() = runTest {
+        val brokenFirst = service(repo(brokenRoot), repo(minimalRoot))
+        assertEquals("This is map 'desert' from the broken repo", brokenFirst.get("maps/tnt_run/desert", "map.txt").readText())
+
+        val minimalFirst = service(repo(minimalRoot), repo(brokenRoot))
+        assertEquals("This is map 'desert', version 1", minimalFirst.get("maps/tnt_run/desert", "map.txt").readText())
+    }
+
+    @Test
+    fun unknownProperties_get_ignored() = runTest {
+        val service = service(repo(lenientRoot))
+
+        val res = service.get("maps/extra", "map.txt")
+
+        assertEquals("This is map 'extra', version 1", res.readText())
+    }
+
+    @Test
+    fun unknownProperties_getListing_ignored() = runTest {
+        val lenient = repo(lenientRoot)
+        val service = service(lenient)
+
+        val res = service.getListing("maps/extras")
+
+        assertEquals(ResolvedListing(items = setOf(ResolvedListingItem(ListingItem("maps/extra"), lenient))), res)
     }
 
     private fun repo(root: Path, id: String = root.fileName.toString()) = AssetRepo(id, UriRepoTransport(root.toUri(), logger), logger)
