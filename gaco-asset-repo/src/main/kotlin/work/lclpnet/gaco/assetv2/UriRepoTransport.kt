@@ -35,10 +35,10 @@ class UriRepoTransport(
     auth: RepositoryAuth? = null,
 ) : RepoTransport {
 
-    val root: URI = if (root.path.endsWith("/")) {
+    val root: URI = if (root.rawPath.endsWith("/")) {
         root
     } else {
-        root.resolve(root.path + "/")
+        root.resolve(root.rawPath + "/")
     }
 
     /** The auth header (name to value) */
