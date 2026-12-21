@@ -12,6 +12,9 @@ import work.lclpnet.gaco.assetv2.resolved.ResolvedListing
 import work.lclpnet.gaco.assetv2.resolved.ResolvedListingItem
 import java.io.InputStream
 
+/**
+ * Fetches assets given repositories.
+ */
 class AssetService(
     val repos: List<AssetRepo>,
     val logger: Logger,
@@ -21,13 +24,14 @@ class AssetService(
     val locks: VersionLocks = VersionLocks.NONE,
     /** Assets hidden from [getListing]. They can still be fetched directly. */
     val exclusions: ListingExclusions = ListingExclusions.NONE,
-) {
+) : AutoCloseable {
 
     /**
      * Open an input stream to a file of an asset.
      * @param asset The asset path, without the asset version and without the target file.
      * @param file The file to open within the resolved asset.
      * @return An input stream with the assets file content or an error result if no asset could be found.
+     * On success, the caller owns the stream and must close it.
      */
     suspend fun get(asset: String, file: String): AssetFetchResult {
         logger.debug("AssetService::get {} {}", asset, file)
@@ -124,6 +128,23 @@ class AssetService(
         }
 
         return AssetListingResult.Success(ResolvedListing(filtered))
+    }
+
+    /**
+     * Close all repositories. Streams previously returned by [get] stay valid and are still owned by their callers.
+     */
+    override fun close() {
+        var error: Exception? = null
+
+        for (repo in repos) {
+            try {
+                repo.close()
+            } catch (e: Exception) {
+                error?.addSuppressed(e) ?: run { error = e }
+            }
+        }
+
+        error?.let { throw it }
     }
 
     private suspend fun resolveAsset(path: String): AssetResolveResult {
@@ -360,6 +381,7 @@ fun detectVersioningScheme(versions: Iterable<AssetVersion>): VersioningScheme<o
 }
 
 sealed interface AssetFetchResult {
+    /** @param data The file content. The receiver owns the stream and must close it. */
     data class Success(val data: InputStream) : AssetFetchResult
     object AssetNotFound : AssetFetchResult
     object NoCompatibleVersionFound : AssetFetchResult

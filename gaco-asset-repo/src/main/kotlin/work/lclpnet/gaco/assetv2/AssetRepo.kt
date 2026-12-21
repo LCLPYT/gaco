@@ -13,7 +13,7 @@ class AssetRepo(
     val id: String,
     val transport: RepoTransport,
     val logger: Logger,
-) {
+) : AutoCloseable {
 
     suspend fun getAsset(path: String): Asset? {
         val path = path.removeSuffix("/")
@@ -27,10 +27,15 @@ class AssetRepo(
         }
     }
 
+    /** @return The file content, or `null` if the file does not exist. */
     suspend fun getFile(path: String): InputStream? {
         logger.debug("{}::getFile {}", this, path)
 
         return transport.getFile(path)
+    }
+
+    override fun close() {
+        transport.close()
     }
 
     override fun toString(): String {

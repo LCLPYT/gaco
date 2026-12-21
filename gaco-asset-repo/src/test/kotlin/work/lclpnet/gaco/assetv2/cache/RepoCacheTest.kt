@@ -1,5 +1,7 @@
 package work.lclpnet.gaco.assetv2.cache
 
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions
 import org.junit.jupiter.api.Assertions.*
@@ -37,6 +39,21 @@ class RepoCacheTest {
     private val clock = MutableClock(Instant.parse("2026-01-01T00:00:00Z"))
 
     private fun cache() = RepoCache(dir, logger, clock, defaultMaxAge = 1.hours)
+
+    @Test
+    fun store_cancelled_closesData() = runTest {
+        val input = TrackingStream(ByteArrayInputStream("data".toByteArray()))
+
+        val job = launch {
+            cancel()
+            cache().store("maps/spleef/asset.yml", input, CacheControl())
+        }
+
+        job.join()
+
+        assertTrue(job.isCancelled)
+        assertTrue(input.closed)
+    }
 
     @Test
     fun lookup_missing() = runTest {

@@ -46,6 +46,28 @@ class UriRepoTransportTest {
     private fun transport(root: URI) = UriRepoTransport(root, logger)
 
     @Test
+    fun close_thenGetFile_throws() = runTest {
+        for (root in listOf(httpRoot, dir.toUri())) {
+            val transport = transport(root)
+            transport.close()
+
+            assertThrows(IllegalStateException::class.java) {
+                kotlinx.coroutines.runBlocking { transport.getFile("sub/file.txt") }
+            }
+        }
+    }
+
+    @Test
+    fun close_returnedStreamStaysReadable() = runTest {
+        val transport = transport(httpRoot)
+        val stream = transport.getFile("sub/file.txt")!!
+
+        transport.close()
+
+        assertEquals("hello", stream.use { it.readAllBytes().decodeToString() })
+    }
+
+    @Test
     fun getFile_http_existing() = runTest {
         val content = transport(httpRoot).getFile("sub/file.txt")?.use { it.readAllBytes().decodeToString() }
         assertEquals("hello", content)

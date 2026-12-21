@@ -9,13 +9,16 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertDoesNotThrow
 import org.junit.jupiter.api.assertThrows
+import org.junit.jupiter.api.io.TempDir
 import org.slf4j.LoggerFactory
 import work.lclpnet.gaco.assetv2.config.RepositoryAuth
 import java.io.IOException
 import java.net.InetSocketAddress
 import java.net.URI
+import java.nio.file.Path
 import java.util.*
 import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.io.path.writeText
 
 class UriRepoTransportAuthTest {
 
@@ -169,6 +172,15 @@ class UriRepoTransportAuthTest {
     @Test
     fun https_withAuth_allowed() {
         assertDoesNotThrow { transport(bearer, URI("https://example.com/repo/")) }
+    }
+
+    @Test
+    fun localFile_withAuth_ignored(@TempDir dir: Path) = runTest {
+        dir.resolve("file.txt").writeText("ok")
+
+        val transport = assertDoesNotThrow { transport(bearer, dir.toUri()) }
+
+        assertEquals("ok", transport.read("file.txt"))
     }
 
     @Test

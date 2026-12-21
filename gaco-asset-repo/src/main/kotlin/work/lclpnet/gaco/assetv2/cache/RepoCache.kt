@@ -3,6 +3,7 @@ package work.lclpnet.gaco.assetv2.cache
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.slf4j.Logger
+import work.lclpnet.gaco.assetv2.acquireOnIo
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
@@ -34,6 +35,11 @@ import kotlin.time.toJavaDuration
  * Layout:
  * - `<rootDir>/files/<path>`: cached file contents
  * - `<rootDir>/meta/<sha256(path)>.properties`: sidecar metadata of expirable files
+ *
+ * TODO: the cache has no locking, but its directory may be shared by multiple [RepoCache] instances, possibly in
+ *  different processes (see `AssetServiceFactory.getSharedCacheDir`). 
+ *  Possible fixes: store contents and metadata in a single atomically written file, keep a content hash in the
+ *  metadata and verify it on lookup, use file locks, or deduplicate in-flight requests per path.
  */
 class RepoCache(
     rootDir: Path,
@@ -72,21 +78,14 @@ class RepoCache(
 
     /**
      * Store a file in the cache.
-     * The cache takes ownership of [data] and always closes it.
+     * The cache takes ownership of [data] and always closes it, also if the coroutine is cancelled.
      */
     suspend fun store(path: String, data: InputStream, cacheControl: CacheControl): RepoCacheStoreResult {
-        val file = try {
-            resolveFile(path)
-        } catch (e: IllegalArgumentException) {
+        // closed outside withContext, so that it is closed even if the IO block never runs due to cancellation
+        return data.use {
+            val file = resolveFile(path)
+
             withContext(Dispatchers.IO) {
-                data.close()
-            }
-
-            throw e
-        }
-
-        return withContext(Dispatchers.IO) {
-            data.use {
                 try {
                     if (isImmutable(path)) {
                         writeAtomically(file) { out ->
@@ -256,7 +255,8 @@ data class RepoCacheEntry(
     val metadata: CacheMetadata?,
     val fresh: Boolean,
 ) {
-    suspend fun open(): InputStream = withContext(Dispatchers.IO) {
+    /** Open the cached file. */
+    suspend fun open(): InputStream = acquireOnIo {
         file.inputStream()
     }
 }

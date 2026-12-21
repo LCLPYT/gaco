@@ -1,11 +1,10 @@
 package work.lclpnet.gaco.assetv2
 
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import org.slf4j.Logger
 import work.lclpnet.gaco.assetv2.cache.CacheControl
 import work.lclpnet.gaco.assetv2.cache.CacheMetadata
 import work.lclpnet.gaco.assetv2.cache.RepoCache
+import work.lclpnet.gaco.assetv2.cache.RepoCacheEntry
 import work.lclpnet.gaco.assetv2.cache.RepoCacheStoreResult
 import work.lclpnet.gaco.assetv2.config.RepositoryAuth
 import java.io.IOException
@@ -53,49 +52,88 @@ class UriRepoTransport(
     init {
         if (authHeader != null) {
             when (this.root.scheme?.lowercase()) {
-                "https" -> Unit
-                "http" -> require(isLoopback(this.root.host)) {
-                    "Auth is only allowed for https repositories, or http on localhost: ${this.root.redacted}"
-                }
-                else -> logger.warn("{} has auth configured, which is ignored for local repositories", this)
-            }
+                "https" -> validateAuthHeader(authHeader)
 
-            // validate header name by trying java.net.http
-            try {
-                HttpRequest.newBuilder(this.root).header(authHeader.first, authHeader.second)
-            } catch (_: IllegalArgumentException) {
-                // the original message may contain the value
-                throw IllegalArgumentException("Invalid auth header '${authHeader.first}' for ${this.root.redacted}")
+                "http" -> {
+                    require(isLoopback(this.root.host)) {
+                        "Auth is only allowed for https repositories, or http on localhost: ${this.root.redacted}"
+                    }
+
+                    validateAuthHeader(authHeader)
+                }
+
+                else -> logger.warn("{} has auth configured, which is ignored for local repositories", this)
             }
         }
     }
 
-    private val httpClient: HttpClient by lazy {
-        HttpClient.newBuilder()
-            .connectTimeout(10.seconds.toJavaDuration())
-            // redirects are followed manually, so that credentials are not sent to other origins
-            .followRedirects(HttpClient.Redirect.NEVER)
-            .build()
-    }
+    private val clientLock = Any()
+    private var client: HttpClient? = null
+    private var closed = false
 
-    /** @throws IllegalArgumentException If [path] is not a valid repository path, see [repoPathError]. */
+    /**
+     * @throws IllegalArgumentException If [path] is not a valid repository path, see [repoPathError].
+     * @throws IllegalStateException If this transport is closed.
+     */
     override suspend fun getFile(path: String): InputStream? {
         logger.debug("{}::getFile {}", this, path)
 
-        repoPathError(path)?.let { throw IllegalArgumentException(it) }
+        synchronized(clientLock) {
+            check(!closed) { "$this is closed" }
+        }
+
+        repoPathError(path)?.let { 
+          throw IllegalArgumentException(it) 
+        }
 
         val uri = root.resolve(encodeRepoPath(path))
 
         return openStream(path, uri)
     }
 
+    /**
+     * Close this transport. Subsequent calls to [getFile] fail.
+     *
+     * The HTTP client is shut down gracefully: no new requests are accepted, but streams that were already returned
+     * by [getFile] remain readable.
+     */
+    override fun close() {
+        val client = synchronized(clientLock) {
+            closed = true
+            client.also { this.client = null }
+        }
+
+        client?.shutdown()
+    }
+
     override fun toString(): String {
         return "UriRepoTransport{root=${root.redacted}}"
     }
 
+    private fun httpClient(): HttpClient = synchronized(clientLock) {
+        check(!closed) { "$this is closed" }
+
+        client ?: HttpClient.newBuilder()
+            .connectTimeout(10.seconds.toJavaDuration())
+            // redirects are followed manually, so that credentials are not sent to other origins
+            .followRedirects(HttpClient.Redirect.NEVER)
+            .build()
+            .also { client = it }
+    }
+
+    /** Validate the header name and value by trying java.net.http */
+    private fun validateAuthHeader(header: Pair<String, String>) {
+        try {
+            HttpRequest.newBuilder(root).header(header.first, header.second)
+        } catch (_: IllegalArgumentException) {
+            // the original message may contain a secret value
+            throw IllegalArgumentException("Invalid auth header '${header.first}' for ${root.redacted}")
+        }
+    }
+
     private suspend fun openStream(path: String, uri: URI): InputStream? = when (uri.scheme?.lowercase()) {
         "file" -> try {
-            withContext(Dispatchers.IO) {
+            acquireOnIo {
                 Path.of(uri).inputStream()
             }
         } catch (_: NoSuchFileException) {
@@ -132,6 +170,23 @@ class UriRepoTransport(
             return entry.open()
         }
 
+        // the body is closed if handling fails at any point (closing it again is a no-op)
+        return response.closingBodyOnFailure {
+            handleResponse(path, uri, response, cache, entry)
+        }
+    }
+
+    /**
+     * Handle the response of a (possibly conditional) request for a cached transport.
+     * The response body is either closed or handed off before returning.
+     */
+    private suspend fun handleResponse(
+        path: String,
+        uri: URI,
+        response: HttpResponse<InputStream>,
+        cache: RepoCache,
+        entry: RepoCacheEntry?,
+    ): InputStream? {
         val status = response.statusCode()
 
         return when {
@@ -149,6 +204,7 @@ class UriRepoTransport(
                     return response.body()
                 }
 
+                // the cache takes ownership of the body
                 when (val result = cache.store(path, response.body(), cacheControl)) {
                     is RepoCacheStoreResult.Success -> result.entry.open()
 
@@ -201,7 +257,7 @@ class UriRepoTransport(
 
     /**
      * Send a GET request, following redirects.
-     * Credentials are only sent to the origin of [root]; redirects from https to http are not followed.
+     * Credentials are only sent to the origin of [root].
      */
     private suspend fun send(uri: URI, validators: CacheMetadata?): HttpResponse<InputStream> {
         var current = uri
@@ -212,31 +268,31 @@ class UriRepoTransport(
 
             if (response.statusCode() !in REDIRECT_CODES) return response
 
-            val location = response.headers().firstValue("Location").orElse(null) ?: return response
+            val next = response.closingBodyOnFailure {
+                val location = response.headers().firstValue("Location").orElse(null) ?: return response
 
-            val next = try {
-                current.resolve(location)
-            } catch (_: IllegalArgumentException) {
-                response.closeBody()
-                throw IOException("Invalid redirect location from ${current.redacted}")
-            }
+                val next = try {
+                    current.resolve(location)
+                } catch (_: IllegalArgumentException) {
+                    throw IOException("Invalid redirect location from ${current.redacted}")
+                }
 
-            val nextScheme = next.scheme?.lowercase()
+                val nextScheme = next.scheme?.lowercase()
 
-            if (nextScheme != "http" && nextScheme != "https") {
-                response.closeBody()
-                throw IOException("Refusing to follow redirect from ${current.redacted} to non-HTTP location")
-            }
+                if (nextScheme != "http" && nextScheme != "https") {
+                    throw IOException("Refusing to follow redirect from ${current.redacted} to non-HTTP location")
+                }
 
-            // same as HttpClient.Redirect.NORMAL, never downgrade from https to http
-            if (current.scheme.equals("https", ignoreCase = true) && nextScheme == "http") {
-                response.closeBody()
-                throw IOException("Refusing to follow redirect from ${current.redacted} to ${next.redacted} (https to http)")
-            }
+                // never downgrade from https to http
+                if (current.scheme.equals("https", ignoreCase = true) && nextScheme == "http") {
+                    throw IOException("Refusing to follow redirect from ${current.redacted} to ${next.redacted} (https to http)")
+                }
 
-            if (++redirects > MAX_REDIRECTS) {
-                response.closeBody()
-                throw IOException("Too many redirects for ${uri.redacted}")
+                if (++redirects > MAX_REDIRECTS) {
+                    throw IOException("Too many redirects for ${uri.redacted}")
+                }
+
+                next
             }
 
             response.closeBody()
@@ -260,13 +316,31 @@ class UriRepoTransport(
 
         val request = builder.build()
 
-        return withContext(Dispatchers.IO) {
-            httpClient.send(request, HttpResponse.BodyHandlers.ofInputStream())
+        val client = httpClient()
+
+        // the body is closed if the coroutine is cancelled after the response was received
+        return acquireOnIo({ it.closeBody() }) {
+            client.send(request, HttpResponse.BodyHandlers.ofInputStream())
         }
     }
 
-    private suspend fun HttpResponse<InputStream>.closeBody() = withContext(Dispatchers.IO) {
+    /**
+     * Close the response body.
+     * Not suspending, so that it also runs in cancelled coroutines;
+     * closing the body stream does not block.
+     */
+    private fun HttpResponse<InputStream>.closeBody() {
         body().close()
+    }
+
+    /** Run [block], closing the response body if it fails. */
+    private inline fun <T> HttpResponse<InputStream>.closingBodyOnFailure(block: () -> T): T {
+        try {
+            return block()
+        } catch (e: Throwable) {
+            releaseQuietly(this, { it.closeBody() }, e)
+            throw e
+        }
     }
 
     companion object {
@@ -277,6 +351,7 @@ class UriRepoTransport(
 
         private fun authHeader(auth: RepositoryAuth): Pair<String, String> = when (auth) {
             is RepositoryAuth.Header -> auth.header to auth.value
+
             is RepositoryAuth.Basic -> {
                 val credentials = "${auth.user}:${auth.password}".toByteArray(Charsets.UTF_8)
                 "Authorization" to "Basic " + Base64.getEncoder().encodeToString(credentials)

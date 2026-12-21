@@ -2,7 +2,10 @@ package work.lclpnet.gaco.assetv2
 
 import java.io.InputStream
 
-interface RepoTransport {
+/**
+ * Transport of a single asset repository.
+ */
+interface RepoTransport : AutoCloseable {
 
     /**
      * Open a file of the repository.
@@ -10,4 +13,6 @@ interface RepoTransport {
      * @return The file content, or `null` if the file does not exist.
      */
     suspend fun getFile(path: String): InputStream?
+
+    override fun close() {}
 }
