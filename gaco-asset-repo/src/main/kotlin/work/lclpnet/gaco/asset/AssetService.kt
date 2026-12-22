@@ -3,8 +3,8 @@ package work.lclpnet.gaco.asset
 import com.charleskorn.kaml.decodeFromStream
 import kotlinx.coroutines.*
 import org.slf4j.Logger
-import work.lclpnet.gaco.asset.model.Asset
 import work.lclpnet.gaco.asset.model.AssetListing
+import work.lclpnet.gaco.asset.model.AssetManifest
 import work.lclpnet.gaco.asset.model.AssetVersion
 import work.lclpnet.gaco.asset.model.toListingItem
 import work.lclpnet.gaco.asset.model.resolved.ResolvedAsset
@@ -14,11 +14,11 @@ import work.lclpnet.gaco.asset.util.VersioningScheme
 import work.lclpnet.gaco.asset.util.assetPathError
 import work.lclpnet.gaco.asset.util.ownedFuture
 import work.lclpnet.gaco.asset.util.repoPathError
-import java.io.InputStream
 import java.util.concurrent.CompletableFuture
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Fetches assets given repositories.
+ * Fetches assets from given repositories.
  */
 class AssetService(
     val repos: List<AssetRepo>,
@@ -33,6 +33,7 @@ class AssetService(
 
     private val javaScopeDelegate = lazy { CoroutineScope(SupervisorJob() + Dispatchers.IO) }
     private val javaScope by javaScopeDelegate
+    private val closed = AtomicBoolean(false)
 
     /**
      * Open an input stream to a file of an asset.
@@ -40,8 +41,11 @@ class AssetService(
      * @param file The file to open within the resolved asset.
      * @return An input stream with the assets file content or an error result if no asset could be found.
      * On success, the caller owns the stream and must close it.
+     * @throws IllegalStateException If this service is closed.
      */
     suspend fun get(asset: String, file: String): AssetFetchResult {
+        checkOpen()
+
         logger.debug("AssetService::get {} {}", asset, file)
 
         val assetPath = normalizeAssetPath(asset)
@@ -53,13 +57,17 @@ class AssetService(
 
         val candidates = when (val res = resolveAsset(assetPath)) {
             is AssetResolveResult.Success -> res.candidates
-            is AssetResolveResult.AssetNotFound -> return AssetFetchResult.AssetNotFound
-            is AssetResolveResult.NoCompatibleVersionFound -> return AssetFetchResult.NoCompatibleVersionFound
-            is AssetResolveResult.LockedVersionUnavailable -> return AssetFetchResult.LockedVersionUnavailable
-            is AssetResolveResult.RepoUnavailable -> return AssetFetchResult.RepoUnavailable
+            is AssetResolveResult.Failure -> return when (res.kind) {
+                FailureKind.ASSET_NOT_FOUND -> AssetFetchResult.AssetNotFound
+                FailureKind.NO_COMPATIBLE_VERSION -> AssetFetchResult.NoCompatibleVersionFound(res.problems)
+                FailureKind.LOCKED_VERSION_UNAVAILABLE -> AssetFetchResult.LockedVersionUnavailable(res.problems)
+                FailureKind.REPO_UNAVAILABLE -> AssetFetchResult.RepoUnavailable(res.problems)
+            }
         }
 
         logger.debug("AssetService::get resolved asset {}", candidates.first())
+
+        val problems = mutableListOf<RepoProblem>()
 
         // the resolved version has identical content in every repository that provides it (assumption by spec).
         // if a repository fails, the file can be fetched from the next one.
@@ -72,6 +80,7 @@ class AssetService(
                 throw e
             } catch (e: Exception) {
                 logger.error("Asset repository {} failed to fetch {}", resolved.repo.id, path, e)
+                problems += RepoProblem(resolved.repo.id, "Failed to fetch $path: ${e.describe()}")
                 continue
             } ?: run {
                 logger.debug("AssetService::get file {} not found for asset {}", file, resolved)
@@ -80,19 +89,27 @@ class AssetService(
 
             logger.debug("AssetService::get successfully fetched {} from repo {}", path, resolved.repo)
 
-            return AssetFetchResult.Success(data)
+            return AssetFetchResult.Success(
+                data = data,
+                version = resolved.version.id,
+                repoId = resolved.repo.id,
+            )
         }
 
-        return AssetFetchResult.RepoUnavailable
+        return AssetFetchResult.RepoUnavailable(problems)
     }
 
     /**
      * Fetch a listing of assets at the given path.
      * Merges listings from each repository.
      * @param assetPath The path to the asset listing.
-     * @return A [ResolvedListing] of all matching assets from all repositories or an error result if something failed.
+     * @return A [ResolvedListing] of all matching assets from all repositories or an error result if no repository
+     * could provide the listing.
+     * @throws IllegalStateException If this service is closed.
      */
     suspend fun getListing(assetPath: String): AssetListingResult {
+        checkOpen()
+
         logger.debug("AssetService::getListing {}", assetPath)
 
         val assetPath = normalizeAssetPath(assetPath)
@@ -103,14 +120,26 @@ class AssetService(
         }
 
         // fetch listing from every repo in parallel
-        val repoListings = coroutineScope {
+        val results = coroutineScope {
             repos.map { repo ->
                 async {
-                    guardRepo(repo, "fetch listing $assetPath", null) {
+                    guardRepo(repo, "fetch listing $assetPath") {
                         getListingFromRepo(repo, assetPath)
                     }
                 }
-            }.awaitAll().filterNotNull()
+            }.awaitAll()
+        }
+
+        val repoListings = results.filterIsInstance<RepoResult.Success<RepoListing>>().map { it.value }
+        val problems = results.mapNotNull { it.problem }
+
+        if (repoListings.isEmpty()) {
+            return when (failureKind(results)) {
+                FailureKind.ASSET_NOT_FOUND -> AssetListingResult.AssetNotFound
+                FailureKind.NO_COMPATIBLE_VERSION -> AssetListingResult.NoCompatibleVersionFound(problems)
+                FailureKind.LOCKED_VERSION_UNAVAILABLE -> AssetListingResult.LockedVersionUnavailable(problems)
+                FailureKind.REPO_UNAVAILABLE -> AssetListingResult.RepoUnavailable(problems)
+            }
         }
 
         // now merge list among repos, with dedup
@@ -118,7 +147,7 @@ class AssetService(
             repoListing.listing.items.map {
                 ResolvedListingItem(
                     item = it.toListingItem(),
-                    repo = repoListing.repo,
+                    repoId = repoListing.repo.id,
                 )
             }
         }
@@ -129,13 +158,13 @@ class AssetService(
 
         logger.debug("AssetService::getListing deduped listings: {}", deduped)
 
-        val filtered = deduped.filterNot { exclusions.isExcluded(it.item.asset) }.toSet()
+        val filtered = deduped.filterNot { exclusions.isExcluded(it.item.asset) }
 
         if (filtered.size != deduped.size) {
             logger.debug("AssetService::getListing excluded {} items", deduped.size - filtered.size)
         }
 
-        return AssetListingResult.Success(ResolvedListing(filtered))
+        return AssetListingResult.Success(ResolvedListing(filtered), problems)
     }
 
     /**
@@ -143,26 +172,40 @@ class AssetService(
      * On success, the caller owns the stream and must close it.
      * Cancelling the returned future cancels the fetch.
      * If the fetch succeeded nevertheless, the stream is closed.
+     * If the service is closed while the fetch is pending, the future is cancelled.
+     * @throws IllegalStateException If this service is closed.
      */
-    fun getAsync(asset: String, file: String): CompletableFuture<AssetFetchResult> =
-        javaScope.ownedFuture(onDropped = { (it as? AssetFetchResult.Success)?.data?.close() }) {
+    fun getAsync(asset: String, file: String): CompletableFuture<AssetFetchResult> {
+        checkOpen()
+
+        return javaScope.ownedFuture(onDropped = { (it as? AssetFetchResult.Success)?.data?.close() }) {
             get(asset, file)
         }
+    }
 
     /**
      * Java-friendly variant of [getListing].
      * Cancelling the returned future cancels the request.
+     * If the service is closed while the request is pending, the future is cancelled.
+     * @throws IllegalStateException If this service is closed.
      */
-    fun getListingAsync(assetPath: String): CompletableFuture<AssetListingResult> =
-        javaScope.ownedFuture {
+    fun getListingAsync(assetPath: String): CompletableFuture<AssetListingResult> {
+        checkOpen()
+
+        return javaScope.ownedFuture {
             getListing(assetPath)
         }
+    }
 
     /**
      * Cancel pending requests of [getAsync] and [getListingAsync] and close all repositories.
      * Streams previously returned by [get] stay valid and are still owned by their callers.
+     * Afterward, requests fail with an [IllegalStateException].
+     * Calling [close] again has no effect.
      */
     override fun close() {
+        if (!closed.compareAndSet(false, true)) return
+
         if (javaScopeDelegate.isInitialized()) {
             javaScope.cancel()
         }
@@ -180,6 +223,10 @@ class AssetService(
         error?.let { throw it }
     }
 
+    private fun checkOpen() {
+        check(!closed.get()) { "$this is closed" }
+    }
+
     private suspend fun resolveAsset(path: String): AssetResolveResult {
         logger.debug("AssetService::resolveAsset {}", path)
 
@@ -187,26 +234,17 @@ class AssetService(
         val assetResults = coroutineScope {
             repos.map { repo ->
                 async {
-                    guardRepo(repo, "resolve asset $path", RepoAssetResult.RepoUnavailable) {
+                    guardRepo(repo, "resolve asset $path") {
                         resolveAssetFromRepo(repo, path)
                     }
                 }
             }.awaitAll()
         }
 
-        val resolvedAssets = assetResults.filterIsInstance<RepoAssetResult.Success>().map { it.resolved }
+        val resolvedAssets = assetResults.filterIsInstance<RepoResult.Success<ResolvedAsset>>().map { it.value }
 
         if (resolvedAssets.isEmpty()) {
-            val repoUnavailable = assetResults.any { it == RepoAssetResult.RepoUnavailable }
-            val lockUnavailable = assetResults.any { it == RepoAssetResult.LockedVersionUnavailable }
-            val noneCompatible = assetResults.any { it == RepoAssetResult.NoCompatibleVersionFound }
-
-            return when {
-                repoUnavailable -> AssetResolveResult.RepoUnavailable
-                lockUnavailable -> AssetResolveResult.LockedVersionUnavailable
-                noneCompatible -> AssetResolveResult.NoCompatibleVersionFound
-                else -> AssetResolveResult.AssetNotFound
-            }
+            return AssetResolveResult.Failure(failureKind(assetResults), assetResults.mapNotNull { it.problem })
         }
 
         // repositories should use the same versioning scheme for an asset. If they don't, the first repo's scheme wins
@@ -238,62 +276,26 @@ class AssetService(
         return AssetResolveResult.Success(listOf(latestAsset) + alternatives)
     }
 
-    private suspend fun resolveAssetFromRepo(
-        repo: AssetRepo,
-        path: String
-    ): RepoAssetResult {
-        val asset = repo.getAsset(path) ?: run {
-            logger.debug("AssetService::resolveAsset didn't find asset {} in repo {}", path, repo)
-            return RepoAssetResult.AssetNotFound
+    private suspend fun resolveAssetFromRepo(repo: AssetRepo, path: String): RepoResult<ResolvedAsset> {
+        return when (val res = resolveVersionInRepo(repo, path, "resolveAsset")) {
+            is RepoResult.Success -> RepoResult.Success(ResolvedAsset(path = path, version = res.value, repo = repo))
+            is RepoResult.Failure -> res
         }
-
-        logger.debug("AssetService::resolveAsset found asset {} in repo {}", path, repo)
-
-        val lockedVersion = locks.lockedVersion(path, repo.id)
-
-        val version = pickAssetVersion(asset, path, lockedVersion) ?: run {
-            if (lockedVersion != null) {
-                logger.debug("AssetService::resolveAsset locked version {} of asset {} is unavailable in repo {}", lockedVersion, path, repo)
-                return RepoAssetResult.LockedVersionUnavailable
-            }
-
-            logger.debug("AssetService::resolveAsset no compatible versions found for asset {} in repo {}", asset, repo)
-            return RepoAssetResult.NoCompatibleVersionFound
-        }
-
-        return RepoAssetResult.Success(
-            ResolvedAsset(
-                path = path,
-                version = version,
-                repo = repo,
-            )
-        )
     }
 
-    private suspend fun getListingFromRepo(
-        repo: AssetRepo,
-        assetPath: String,
-    ): RepoListing? {
-        val asset = repo.getAsset(assetPath) ?: run {
-            logger.debug("AssetService::getListing didn't find asset {} in repo {}", assetPath, repo)
-            return null
-        }
+    private suspend fun getListingFromRepo(repo: AssetRepo, assetPath: String): RepoResult<RepoListing> {
+        val version = when (val res = resolveVersionInRepo(repo, assetPath, "getListing")) {
+            is RepoResult.Success -> res.value
+            is RepoResult.Failure -> {
+                if (res.kind == FailureKind.LOCKED_VERSION_UNAVAILABLE) {
+                    logger.warn("Listing {} is locked to an unavailable version in asset repository {}", assetPath, repo.id)
+                }
 
-        logger.debug("AssetService::getListing found asset {} in repo {}", assetPath, repo)
-
-        val lockedVersion = locks.lockedVersion(assetPath, repo.id)
-
-        val version = pickAssetVersion(asset, assetPath, lockedVersion) ?: run {
-            if (lockedVersion != null) {
-                logger.warn("Listing {} is locked to version {} in asset repository {}, but that version is unavailable", assetPath, lockedVersion, repo.id)
-                return null
+                return res
             }
-
-            logger.debug("AssetService::getListing no compatible versions found for asset {} in repo {}", asset, repo)
-            return null
         }
 
-        logger.debug("AssetService::getListing picked {} version {}", asset, version.id)
+        logger.debug("AssetService::getListing picked {} version {}", assetPath, version.id)
 
         val path = ResolvedAsset.buildFilePath(
             assetPath = assetPath,
@@ -306,8 +308,8 @@ class AssetService(
                 AssetRepo.REPO_YAML.decodeFromStream<AssetListing>(it)
             }
         } ?: run {
-            logger.debug("AssetService::getListing listing file {} not found in repo {}", path, repo)
-            return null
+            logger.warn("Asset repository {} declares version {} of listing {}, but has no {}", repo.id, version.id, assetPath, path)
+            return RepoResult.Failure(FailureKind.REPO_UNAVAILABLE, RepoProblem(repo.id, "Listing file $path is missing"))
         }
 
         logger.debug("AssetService::getListing fetched listing {} from repo {}: {}", assetPath, repo, listing)
@@ -319,21 +321,49 @@ class AssetService(
             false
         }
 
-        return RepoListing(listing.copy(items = validItems.toSet()), repo)
+        return RepoResult.Success(RepoListing(listing.copy(items = validItems.toSet()), repo))
+    }
+
+    /** Find the asset in [repo] and pick the version to use, considering locks and constraints. */
+    private suspend fun resolveVersionInRepo(repo: AssetRepo, path: String, action: String): RepoResult<AssetVersion> {
+        val manifest = repo.getManifest(path) ?: run {
+            logger.debug("AssetService::{} didn't find asset {} in repo {}", action, path, repo)
+            return RepoResult.Failure(FailureKind.ASSET_NOT_FOUND, null)
+        }
+
+        logger.debug("AssetService::{} found asset {} in repo {}", action, path, repo)
+
+        val lockedVersion = locks.lockedVersion(path, repo.id)
+
+        return when (val pick = pickAssetVersion(manifest, path, lockedVersion)) {
+            is VersionPick.Picked -> RepoResult.Success(pick.version)
+
+            is VersionPick.None -> {
+                logger.debug("AssetService::{} no version picked for asset {} in repo {}: {}", action, path, repo, pick.reason)
+
+                val kind = if (lockedVersion != null) {
+                    FailureKind.LOCKED_VERSION_UNAVAILABLE
+                } else {
+                    FailureKind.NO_COMPATIBLE_VERSION
+                }
+
+                RepoResult.Failure(kind, RepoProblem(repo.id, pick.reason))
+            }
+        }
     }
 
     /**
      * Runs [block] for a single repository.
-     * If it fails, the error is logged and [fallback] is returned
+     * If it fails, the error is logged and [FailureKind.REPO_UNAVAILABLE] is returned.
      */
-    private inline fun <T> guardRepo(repo: AssetRepo, action: String, fallback: T, block: () -> T): T {
+    private inline fun <T> guardRepo(repo: AssetRepo, action: String, block: () -> RepoResult<T>): RepoResult<T> {
         return try {
             block()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             logger.error("Asset repository {} failed to {}", repo.id, action, e)
-            fallback
+            RepoResult.Failure(FailureKind.REPO_UNAVAILABLE, RepoProblem(repo.id, "Failed to $action: ${e.describe()}"))
         }
     }
 
@@ -341,27 +371,50 @@ class AssetService(
      * Pick the latest version of an asset that satisfies all constraints.
      * @param lockedVersion If not null, only this exact version is considered.
      */
-    private fun pickAssetVersion(asset: Asset, assetPath: String, lockedVersion: String?): AssetVersion? {
-        logger.debug("AssetService::pickAssetVersion {} {} (locked: {})", assetPath, asset, lockedVersion)
+    private fun pickAssetVersion(manifest: AssetManifest, assetPath: String, lockedVersion: String?): VersionPick {
+        logger.debug("AssetService::pickAssetVersion {} {} (locked: {})", assetPath, manifest, lockedVersion)
 
-        val versionComparator = versionComparator(asset.versions, logger) ?: return null
+        val versionComparator = versionComparator(manifest.versions, logger)
+            ?: return VersionPick.None("Asset $assetPath declares no versions")
 
         val candidates = if (lockedVersion == null) {
-            asset.versions
+            manifest.versions
         } else {
-            asset.versions.filter { isSameVersion(it.id, lockedVersion) }
+            manifest.versions.filter { isSameVersion(it.id, lockedVersion) }
         }
 
-        return candidates
-            .filter { version ->
-                assetVersionConstraintsMatch(assetPath, version).also { match ->
-                    logger.debug("AssetService::pickAssetVersion constraints ${if (match) "" else "don't "}match for asset {} version {}", assetPath, version)
-                }
+        if (lockedVersion != null && candidates.isEmpty()) {
+            return VersionPick.None("Asset $assetPath is locked to version $lockedVersion, which does not exist")
+        }
+
+        val rejections = mutableListOf<String>()
+
+        val compatible = candidates.filter { version ->
+            var reason: String? = null
+
+            val match = provides.satisfies(version.depends) { reason = it }
+
+            logger.debug("AssetService::pickAssetVersion constraints ${if (match) "" else "don't "}match for asset {} version {}: {}", assetPath, version, reason)
+
+            if (!match) {
+                rejections += "version ${version.id}: $reason"
             }
-            .sortedWith(versionComparator.reversed())  // latest first
-            .firstOrNull()
+
+            match
+        }
+
+        // maxWith keeps the first maximum
+        val picked = compatible.maxWithOrNull(versionComparator) ?: return VersionPick.None(
+            if (lockedVersion != null) {
+                "Asset $assetPath is locked to version $lockedVersion, which is incompatible (${rejections.joinToString("; ")})"
+            } else {
+                "No compatible version of asset $assetPath (${rejections.joinToString("; ")})"
+            }
+        )
+
+        return VersionPick.Picked(picked)
     }
-    
+
     private fun isSameVersion(id: String, lockedVersion: String): Boolean {
         val scheme = detectVersioningScheme(listOf(AssetVersion(id))) ?: return false
 
@@ -369,12 +422,6 @@ class AssetService(
             scheme.compareRaw(id, lockedVersion) == 0
         } catch (_: Exception) {
             false  // the locked version has a different format, e.g. a semver lock for an int versioned asset
-        }
-    }
-
-    private fun assetVersionConstraintsMatch(assetPath: String, version: AssetVersion): Boolean {
-        return provides.satisfies(version.depends) { reason ->
-            logger.debug("AssetService::pickAssetVersion asset {} version {}: {}", assetPath, version.id, reason)
         }
     }
 
@@ -415,48 +462,46 @@ fun detectVersioningScheme(versions: Iterable<AssetVersion>): VersioningScheme<o
     }
 }
 
-sealed interface AssetFetchResult {
-    /** @param data The file content. The receiver owns the stream and must close it. */
-    data class Success(val data: InputStream) : AssetFetchResult
-    object AssetNotFound : AssetFetchResult
-    object NoCompatibleVersionFound : AssetFetchResult
-    object FileNotFound : AssetFetchResult
+private fun Exception.describe(): String = message ?: javaClass.simpleName
 
-    /** The asset is locked to a version that doesn't exist or doesn't satisfy its constraints in any repository. */
-    object LockedVersionUnavailable : AssetFetchResult
-
-    /** A repository failed (e.g. it is unreachable) and no other repository could provide the asset. */
-    object RepoUnavailable : AssetFetchResult
-
-    /** The asset path or file path is invalid, e.g. it contains `..` or a reserved name. */
-    data class InvalidPath(val reason: String) : AssetFetchResult
+/** Why no result could be obtained, ordered by ascending priority. */
+private enum class FailureKind {
+    ASSET_NOT_FOUND,
+    NO_COMPATIBLE_VERSION,
+    LOCKED_VERSION_UNAVAILABLE,
+    REPO_UNAVAILABLE,
 }
 
-sealed interface AssetListingResult {
-    data class Success(val listing: ResolvedListing) : AssetListingResult
+/**
+ * The most relevant failure among the results of all repositories.
+ */
+private fun failureKind(results: List<RepoResult<*>>): FailureKind =
+    results.filterIsInstance<RepoResult.Failure>().maxOfOrNull { it.kind } ?: FailureKind.ASSET_NOT_FOUND
 
-    /** The asset path is invalid, e.g. it contains `..` or a reserved name. */
-    data class InvalidPath(val reason: String) : AssetListingResult
+/** The result of a single repository. */
+private sealed interface RepoResult<out T> {
+    val problem: RepoProblem?
+
+    data class Success<T>(val value: T) : RepoResult<T> {
+        override val problem: RepoProblem? get() = null
+    }
+
+    /** @param problem `null` iff [kind] is [FailureKind.ASSET_NOT_FOUND]. */
+    data class Failure(val kind: FailureKind, override val problem: RepoProblem?) : RepoResult<Nothing>
 }
 
 private sealed interface AssetResolveResult {
     /** @param candidates Repositories providing the resolved version, in priority order. */
     data class Success(val candidates: List<ResolvedAsset>) : AssetResolveResult
-    object AssetNotFound : AssetResolveResult
-    object NoCompatibleVersionFound : AssetResolveResult
-    object LockedVersionUnavailable : AssetResolveResult
-    object RepoUnavailable : AssetResolveResult
+    data class Failure(val kind: FailureKind, val problems: List<RepoProblem>) : AssetResolveResult
+}
+
+private sealed interface VersionPick {
+    data class Picked(val version: AssetVersion) : VersionPick
+    data class None(val reason: String) : VersionPick
 }
 
 private data class RepoListing(
     val listing: AssetListing,
     val repo: AssetRepo,
 )
-
-private sealed interface RepoAssetResult {
-    data class Success(val resolved: ResolvedAsset) : RepoAssetResult
-    object AssetNotFound : RepoAssetResult
-    object NoCompatibleVersionFound : RepoAssetResult
-    object LockedVersionUnavailable : RepoAssetResult
-    object RepoUnavailable : RepoAssetResult
-}

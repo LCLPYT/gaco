@@ -6,6 +6,9 @@ import org.apache.commons.text.StringSubstitutor
 import org.apache.commons.text.lookup.StringLookup
 import org.apache.commons.text.lookup.StringLookupFactory
 import org.slf4j.Logger
+import work.lclpnet.gaco.asset.ListingExclusions
+import work.lclpnet.gaco.asset.ProvidedVersions
+import work.lclpnet.gaco.asset.normalizeAssetPath
 import java.io.IOException
 import java.nio.file.Path
 import kotlin.io.path.readText
@@ -76,11 +79,63 @@ class AssetRepoConfigParser @JvmOverloads constructor(
             return ConfigLoadResult.Failure(ConfigError.UnsupportedVersion(config.version))
         }
 
+        validate(config, substituted, substitution)?.let {
+            return ConfigLoadResult.Failure(it)
+        }
+
         for (repo in skipped) {
             logger.error("Skipping asset repository #{} (id={}): {}", repo.index, repo.id ?: "<unknown>", repo.reason)
         }
 
         return ConfigLoadResult.Success(config, skipped)
+    }
+
+    private fun validate(config: AssetRepoConfig, root: YamlNode, substitution: Substitution): ConfigError? {
+        val rootMap = root as? YamlMap
+
+        fun invalid(message: String, node: YamlNode?): ConfigError.Invalid {
+            val location = (node ?: root).location
+
+            val safeMessage = if (location in substitution.locations) {
+                "Invalid value at ${node?.path?.toHumanReadableString() ?: "<root>"} (message hidden, value contains a placeholder)"
+            } else {
+                message
+            }
+
+            return ConfigError.Invalid(safeMessage, location.line, location.column)
+        }
+
+        val providesNode = rootMap?.get<YamlMap>("provides")
+
+        for ((key, value) in config.provides) {
+            try {
+                ProvidedVersions.of(mapOf(key to value))
+            } catch (e: IllegalArgumentException) {
+                return invalid(e.message ?: "Invalid provided version for $key", providesNode?.get<YamlNode>(key))
+            }
+        }
+
+        val lockNodes = rootMap?.get<YamlList>("locks")?.items
+        val seenLocks = mutableSetOf<Pair<String, String?>>()
+
+        for ([i, lock] in config.locks.withIndex()) {
+            if (!seenLocks.add(normalizeAssetPath(lock.asset) to lock.repo)) {
+                val repo = lock.repo?.let { " in repo $it" } ?: ""
+                return invalid("Duplicate version lock for asset ${lock.asset}$repo", lockNodes?.getOrNull(i))
+            }
+        }
+
+        val excludeNodes = rootMap?.get<YamlList>("exclude")?.items
+
+        for ([i, pattern] in config.exclude.withIndex()) {
+            try {
+                ListingExclusions.compile(pattern)
+            } catch (e: IllegalArgumentException) {
+                return invalid("Invalid exclusion pattern '$pattern': ${e.message}", excludeNodes?.getOrNull(i))
+            }
+        }
+
+        return null
     }
 
     private fun substituteRoot(root: YamlNode, substitution: Substitution, skipped: MutableList<SkippedRepo>): YamlNode {

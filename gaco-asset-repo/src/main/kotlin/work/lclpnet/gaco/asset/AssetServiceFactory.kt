@@ -28,8 +28,7 @@ class AssetServiceFactory @JvmOverloads constructor(
      *
      * @param config The client config.
      * @param provides Versions provided by the app. Values from the config's `provides` override them.
-     * @throws IllegalArgumentException If a provided version is invalid, an asset has multiple locks for the same
-     * repository or an exclusion pattern is empty.
+     * @throws IllegalArgumentException If a value of [provides] is invalid. If the config is not validated, it may also throw if the config contains invalid items.
      */
     @JvmOverloads
     fun create(config: AssetRepoConfig, provides: Map<String, Any> = mapOf()): AssetService {

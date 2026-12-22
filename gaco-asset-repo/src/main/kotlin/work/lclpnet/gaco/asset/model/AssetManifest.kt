@@ -3,9 +3,9 @@ package work.lclpnet.gaco.asset.model
 import kotlinx.serialization.Serializable
 
 /**
- * Content of asset.yml
+ * Content of `asset.yml`, describing the available versions of an asset.
  */
 @Serializable
-data class Asset(
+data class AssetManifest(
     val versions: List<AssetVersion>
 )

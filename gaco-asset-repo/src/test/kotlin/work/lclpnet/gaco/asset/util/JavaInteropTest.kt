@@ -8,6 +8,7 @@ import java.util.concurrent.CancellationException
 import java.util.concurrent.CompletionException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import kotlin.time.Duration.Companion.milliseconds
 
 class JavaInteropTest {
 
@@ -51,19 +52,23 @@ class JavaInteropTest {
 
     @Test
     fun `result produced after cancellation is dropped`() {
+        val started = CountDownLatch(1)
         val release = CompletableDeferred<Unit>()
         val dropped = CompletableDeferred<String>()
 
         val future = scope.ownedFuture(onDropped = { dropped.complete(it) }) {
+            started.countDown()
             // ignore cancellation, as a blocking IO call would
             withContext(NonCancellable) { release.await() }
             "resource"
         }
 
+        // cancelling before the block started would skip it entirely, so there would be nothing to drop
+        assertTrue(started.await(5, TimeUnit.SECONDS))
         future.cancel(true)
         release.complete(Unit)
 
-        assertEquals("resource", runBlocking { withTimeout(5000) { dropped.await() } })
+        assertEquals("resource", runBlocking { withTimeout(5000.milliseconds) { dropped.await() } })
         assertTrue(future.isCancelled)
     }
 

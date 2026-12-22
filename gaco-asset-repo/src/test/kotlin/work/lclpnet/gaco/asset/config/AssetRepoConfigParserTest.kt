@@ -112,10 +112,10 @@ class AssetRepoConfigParserTest {
 
     @Test
     fun envPlaceholder_withDefault() {
-        val yaml = $$"version: 1\nprovides:\n  a: ${env:A:-4}\n  b: ${env:B:-}\n"
+        val yaml = $$"version: 1\nprovides:\n  a: ${env:A:-4}\n  b: 1${env:B:-}\n"
 
-        assertEquals(mapOf("a" to "4", "b" to ""), success(parser().load(yaml)).config.provides)
-        assertEquals(mapOf("a" to "7", "b" to "x"), success(parser(mapOf("A" to "7", "B" to "x")).load(yaml)).config.provides)
+        assertEquals(mapOf("a" to "4", "b" to "1"), success(parser().load(yaml)).config.provides)
+        assertEquals(mapOf("a" to "7", "b" to "1.2"), success(parser(mapOf("A" to "7", "B" to ".2")).load(yaml)).config.provides)
     }
 
     @Test
@@ -252,5 +252,67 @@ class AssetRepoConfigParserTest {
         )).config
 
         assertFalse("hunter2" in config.toString(), config.toString())
+    }
+
+    @Test
+    fun invalidProvides_invalid() {
+        // any non-empty string is a valid (non-semantic) version
+        val error = failure(parser().load("version: 1\nprovides:\n  minecraft: \"\"\n"))
+
+        assertInstanceOf(ConfigError.Invalid::class.java, error)
+        assertEquals(3, (error as ConfigError.Invalid).line)
+        assertTrue("minecraft" in error.message, error.message)
+    }
+
+    @Test
+    fun invalidSubstitutedValue_semanticError_hidesValue() {
+        val error = failure(parser(mapOf("PATTERN" to "//")).load($$"version: 1\nexclude:\n  - ${env:PATTERN}\n"))
+
+        assertInstanceOf(ConfigError.Invalid::class.java, error)
+        assertTrue("message hidden" in error.message, error.message)
+        assertFalse("//" in error.message, error.message)
+    }
+
+    @Test
+    fun duplicateLocks_invalid() {
+        val error = failure(parser().load(
+            """
+            version: 1
+            locks:
+              - asset: maps/x
+                version: 1
+              - asset: maps/x/
+                version: 2
+              - asset: maps/x
+                version: 3
+                repo: a
+            """.trimIndent()
+        ))
+
+        assertInstanceOf(ConfigError.Invalid::class.java, error)
+        assertEquals(5, (error as ConfigError.Invalid).line)
+    }
+
+    @Test
+    fun locksForDifferentRepos_valid() {
+        success(parser().load(
+            """
+            version: 1
+            locks:
+              - asset: maps/x
+                version: 1
+              - asset: maps/x
+                version: 2
+                repo: a
+            """.trimIndent()
+        ))
+    }
+
+    @Test
+    fun emptyExclusionPattern_invalid() {
+        val error = failure(parser().load("version: 1\nexclude:\n  - maps/**\n  - /\n"))
+
+        assertInstanceOf(ConfigError.Invalid::class.java, error)
+        assertEquals(4, (error as ConfigError.Invalid).line)
     }
 }

@@ -43,14 +43,14 @@ class AssetServiceTest {
 
         val res = service.getListing("maps/spleef").listing()
 
-        val expected = ResolvedListing(items = setOf(
+        val expected = ResolvedListing(items = listOf(
             ResolvedListingItem(
                 item = ListingItem("maps/spleef/arena"),
-                repo = repo,
+                repoId = repo.id,
             ),
             ResolvedListingItem(
                 item = ListingItem("maps/spleef/snow_valley"),
-                repo = repo,
+                repoId = repo.id,
             ),
         ))
 
@@ -67,7 +67,7 @@ class AssetServiceTest {
 
         val items = res.items.associateBy { it.item.asset }
         assertEquals(setOf("maps/spleef/arena", "maps/spleef/snow_valley"), items.keys)
-        assertTrue(res.items.all { it.repo === advanced })
+        assertTrue(res.items.all { it.repoId == advanced.id })
 
         // the properties of "arena" are equal in v2 and v3 of the listing
         val arena = items.getValue("maps/spleef/arena").item.properties
@@ -129,22 +129,23 @@ class AssetServiceTest {
     }
 
     @Test
-    fun missingAssetYml_getListing_empty() = runTest {
+    fun missingAssetYml_getListing_assetNotFound() = runTest {
         val service = service(repo(minimalRoot))
 
-        val res = service.getListing("maps/does_not_exist").listing()
+        val res = service.getListing("maps/does_not_exist")
 
-        assertEquals(ResolvedListing(items = setOf()), res)
+        assertSame(AssetListingResult.AssetNotFound, res)
     }
 
     @Test
-    fun missingIndexYml_getListing_empty() = runTest {
+    fun missingIndexYml_getListing_repoUnavailable() = runTest {
         // advanced/maps/tnt_run/asset.yml exists, but @1/index.yml does not
         val service = service(repo(advancedRoot))
 
-        val res = service.getListing("maps/tnt_run").listing()
+        val res = service.getListing("maps/tnt_run")
 
-        assertEquals(ResolvedListing(items = setOf()), res)
+        val unavailable = assertInstanceOf(AssetListingResult.RepoUnavailable::class.java, res)
+        assertEquals(listOf("advanced"), unavailable.problems.map { it.repoId })
     }
 
     @Test
@@ -223,9 +224,9 @@ class AssetServiceTest {
         assertEquals(setOf("maps/parkour/tower", "maps/parkour/jungle", "maps/parkour/cave"), items.keys)
         assertEquals(3, res.items.size, "Every asset should be listed exactly once")
 
-        assertSame(advanced, items.getValue("maps/parkour/tower").repo)
-        assertSame(advanced, items.getValue("maps/parkour/jungle").repo)
-        assertSame(minimal, items.getValue("maps/parkour/cave").repo)
+        assertEquals(advanced.id, items.getValue("maps/parkour/tower").repoId)
+        assertEquals(advanced.id, items.getValue("maps/parkour/jungle").repoId)
+        assertEquals(minimal.id, items.getValue("maps/parkour/cave").repoId)
 
         // properties are taken from the item of the repo with the highest priority
         val tower = items.getValue("maps/parkour/tower").item.properties
@@ -252,10 +253,10 @@ class AssetServiceTest {
 
         val res = service.getListing("maps/parkour").listing()
 
-        val expected = ResolvedListing(items = setOf(
-            ResolvedListingItem(ListingItem("maps/parkour/tower"), minimal),
-            ResolvedListingItem(ListingItem("maps/parkour/jungle"), minimal),
-            ResolvedListingItem(ListingItem("maps/parkour/cave"), minimal),
+        val expected = ResolvedListing(items = listOf(
+            ResolvedListingItem(ListingItem("maps/parkour/tower"), minimal.id),
+            ResolvedListingItem(ListingItem("maps/parkour/jungle"), minimal.id),
+            ResolvedListingItem(ListingItem("maps/parkour/cave"), minimal.id),
         ))
 
         assertEquals(expected, res)
@@ -270,7 +271,7 @@ class AssetServiceTest {
 
         assertEquals(setOf("maps/spleef/arena", "maps/spleef/snow_valley"), res.items.map { it.item.asset }.toSet())
         assertEquals(2, res.items.size, "Every asset should be listed exactly once")
-        assertTrue(res.items.all { it.repo === advanced })
+        assertTrue(res.items.all { it.repoId == advanced.id })
     }
 
     @Test
@@ -281,8 +282,8 @@ class AssetServiceTest {
 
         val res = service.getListing("maps/tnt_run").listing()
 
-        val expected = ResolvedListing(items = setOf(
-            ResolvedListingItem(ListingItem("maps/tnt_run/desert"), minimal),
+        val expected = ResolvedListing(items = listOf(
+            ResolvedListingItem(ListingItem("maps/tnt_run/desert"), minimal.id),
         ))
 
         assertEquals(expected, res)
@@ -304,9 +305,9 @@ class AssetServiceTest {
 
         val res = service.getListing("maps/spleef").listing()
 
-        val expected = ResolvedListing(items = setOf(
-            ResolvedListingItem(ListingItem("maps/spleef/arena"), minimal),
-            ResolvedListingItem(ListingItem("maps/spleef/snow_valley"), minimal),
+        val expected = ResolvedListing(items = listOf(
+            ResolvedListingItem(ListingItem("maps/spleef/arena"), minimal.id),
+            ResolvedListingItem(ListingItem("maps/spleef/snow_valley"), minimal.id),
         ))
 
         assertEquals(expected, res)
@@ -316,8 +317,8 @@ class AssetServiceTest {
     fun unreachableRepo_only_repoUnavailable() = runTest {
         val service = service(unreachableRepo())
 
-        assertSame(AssetFetchResult.RepoUnavailable, service.get("maps/spleef/arena", "map.txt"))
-        assertEquals(ResolvedListing(items = setOf()), service.getListing("maps/spleef").listing())
+        assertInstanceOf(AssetFetchResult.RepoUnavailable::class.java, service.get("maps/spleef/arena", "map.txt"))
+        assertInstanceOf(AssetListingResult.RepoUnavailable::class.java, service.getListing("maps/spleef"))
     }
 
     @Test
@@ -325,7 +326,7 @@ class AssetServiceTest {
         // the unreachable repo might provide the asset, so "not found" would be wrong
         val service = service(unreachableRepo(), repo(minimalRoot))
 
-        assertSame(AssetFetchResult.RepoUnavailable, service.get("maps/parkour/does_not_exist", "map.txt"))
+        assertInstanceOf(AssetFetchResult.RepoUnavailable::class.java, service.get("maps/parkour/does_not_exist", "map.txt"))
     }
 
     @Test
@@ -342,7 +343,7 @@ class AssetServiceTest {
     fun failingFileFetch_noOtherRepoWithSameVersion_repoUnavailable() = runTest {
         val service = service(failingFilesRepo(minimalRoot))
 
-        assertSame(AssetFetchResult.RepoUnavailable, service.get("maps/spleef/arena", "map.txt"))
+        assertInstanceOf(AssetFetchResult.RepoUnavailable::class.java, service.get("maps/spleef/arena", "map.txt"))
     }
 
     @Test
@@ -361,8 +362,8 @@ class AssetServiceTest {
 
         val res = service.getListing("maps/tnt_run").listing()
 
-        val expected = ResolvedListing(items = setOf(
-            ResolvedListingItem(ListingItem("maps/tnt_run/desert"), minimal),
+        val expected = ResolvedListing(items = listOf(
+            ResolvedListingItem(ListingItem("maps/tnt_run/desert"), minimal.id),
         ))
 
         assertEquals(expected, res)
@@ -407,7 +408,7 @@ class AssetServiceTest {
         // maze has no version for minecraft 26.2
         val service = service(repo(advancedRoot), provides = mapOf("minecraft" to "26.2"))
 
-        assertSame(AssetFetchResult.NoCompatibleVersionFound, service.get("maps/maze", "map.txt"))
+        assertInstanceOf(AssetFetchResult.NoCompatibleVersionFound::class.java, service.get("maps/maze", "map.txt"))
     }
 
     @Test
@@ -415,7 +416,7 @@ class AssetServiceTest {
         // every maze version requires minecraft
         val service = service(repo(advancedRoot))
 
-        assertSame(AssetFetchResult.NoCompatibleVersionFound, service.get("maps/maze", "map.txt"))
+        assertInstanceOf(AssetFetchResult.NoCompatibleVersionFound::class.java, service.get("maps/maze", "map.txt"))
     }
 
     @Test
@@ -423,7 +424,7 @@ class AssetServiceTest {
         // maze only exists in advanced; minimal not having it must not turn the result into AssetNotFound
         val service = service(repo(minimalRoot), repo(advancedRoot), provides = mapOf("minecraft" to "26.2"))
 
-        assertSame(AssetFetchResult.NoCompatibleVersionFound, service.get("maps/maze", "map.txt"))
+        assertInstanceOf(AssetFetchResult.NoCompatibleVersionFound::class.java, service.get("maps/maze", "map.txt"))
     }
 
     @Test
@@ -470,14 +471,14 @@ class AssetServiceTest {
     fun lock_versionMissing_lockedVersionUnavailable() = runTest {
         val service = service(repo(minimalRoot), locks = listOf(AssetLock("maps/spleef/arena", "5")))
 
-        assertSame(AssetFetchResult.LockedVersionUnavailable, service.get("maps/spleef/arena", "map.txt"))
+        assertInstanceOf(AssetFetchResult.LockedVersionUnavailable::class.java, service.get("maps/spleef/arena", "map.txt"))
     }
 
     @Test
     fun lock_otherVersionFormat_lockedVersionUnavailable() = runTest {
         val service = service(repo(minimalRoot), locks = listOf(AssetLock("maps/spleef/arena", "1.0.0")))
 
-        assertSame(AssetFetchResult.LockedVersionUnavailable, service.get("maps/spleef/arena", "map.txt"))
+        assertInstanceOf(AssetFetchResult.LockedVersionUnavailable::class.java, service.get("maps/spleef/arena", "map.txt"))
     }
 
     @Test
@@ -485,7 +486,7 @@ class AssetServiceTest {
         // advanced arena v2 requires minecraft >=26.3, v1 would match but must not be used
         val service = service(repo(advancedRoot), locks = listOf(AssetLock("maps/spleef/arena", "2")))
 
-        assertSame(AssetFetchResult.LockedVersionUnavailable, service.get("maps/spleef/arena", "map.txt"))
+        assertInstanceOf(AssetFetchResult.LockedVersionUnavailable::class.java, service.get("maps/spleef/arena", "map.txt"))
     }
 
     @Test
@@ -525,7 +526,7 @@ class AssetServiceTest {
 
         val res = service.getListing("maps/spleef").listing()
 
-        assertEquals(ResolvedListing(setOf(ResolvedListingItem(ListingItem("maps/spleef/arena"), minimal))), res)
+        assertEquals(ResolvedListing(listOf(ResolvedListingItem(ListingItem("maps/spleef/arena"), minimal.id))), res)
     }
 
     @Test
@@ -536,7 +537,7 @@ class AssetServiceTest {
         val res = service.getListing("maps/spleef").listing()
 
         assertEquals(setOf("maps/spleef/arena", "maps/spleef/snow_valley"), res.items.map { it.item.asset }.toSet())
-        assertTrue(res.items.all { it.repo === minimal })
+        assertTrue(res.items.all { it.repoId == minimal.id })
     }
 
     @Test
@@ -562,7 +563,7 @@ class AssetServiceTest {
     fun exclude_get_stillFetchable() = runTest {
         val service = service(repo(minimalRoot), exclude = listOf("maps/**"))
 
-        assertEquals(setOf<ResolvedListingItem>(), service.getListing("maps/spleef").listing().items)
+        assertEquals(listOf<ResolvedListingItem>(), service.getListing("maps/spleef").listing().items)
         assertEquals("This is map 'arena', version 2", service.get("maps/spleef/arena", "map.txt").readText())
     }
 
@@ -582,7 +583,7 @@ class AssetServiceTest {
             "" to "map.txt",
         )
 
-        for ((asset, file) in invalid) {
+        for ([asset, file] in invalid) {
             val res = service.get(asset, file)
             assertInstanceOf(AssetFetchResult.InvalidPath::class.java, res, "get($asset, $file)")
         }
@@ -612,7 +613,7 @@ class AssetServiceTest {
 
         val res = service.getListing("maps/parkour").listing()
 
-        assertEquals(ResolvedListing(items = setOf(ResolvedListingItem(ListingItem("maps/parkour/canyon"), broken))), res)
+        assertEquals(ResolvedListing(items = listOf(ResolvedListingItem(ListingItem("maps/parkour/canyon"), broken.id))), res)
     }
 
     @Test
@@ -622,9 +623,9 @@ class AssetServiceTest {
 
         val res = service.getListing("maps/spleef").listing()
 
-        val expected = ResolvedListing(items = setOf(
-            ResolvedListingItem(ListingItem("maps/spleef/arena"), minimal),
-            ResolvedListingItem(ListingItem("maps/spleef/snow_valley"), minimal),
+        val expected = ResolvedListing(items = listOf(
+            ResolvedListingItem(ListingItem("maps/spleef/arena"), minimal.id),
+            ResolvedListingItem(ListingItem("maps/spleef/snow_valley"), minimal.id),
         ))
 
         assertEquals(expected, res)
@@ -664,7 +665,127 @@ class AssetServiceTest {
 
         val res = service.getListing("maps/extras").listing()
 
-        assertEquals(ResolvedListing(items = setOf(ResolvedListingItem(ListingItem("maps/extra"), lenient))), res)
+        assertEquals(ResolvedListing(items = listOf(ResolvedListingItem(ListingItem("maps/extra"), lenient.id))), res)
+    }
+
+    @Test
+    fun success_get_reportsResolvedVersionAndRepo() = runTest {
+        // canyon v2 only exists in advanced
+        val service = service(repo(minimalRoot), repo(advancedRoot))
+
+        val res = assertInstanceOf(AssetFetchResult.Success::class.java, service.get("maps/parkour/canyon", "map.txt"))
+        res.data.close()
+
+        assertEquals("2", res.version)
+        assertEquals("advanced", res.repoId)
+    }
+
+    @Test
+    fun failingFileFetch_get_reportsRepoOfFallback() = runTest {
+        val service = service(failingFilesRepo(minimalRoot), repo(advancedRoot), provides = mapOf("minecraft" to "26.3"))
+
+        val res = assertInstanceOf(AssetFetchResult.Success::class.java, service.get("maps/spleef/arena", "map.txt"))
+        res.data.close()
+
+        assertEquals("advanced", res.repoId)
+    }
+
+    @Test
+    fun noCompatibleVersion_get_reportsReasonsPerRepo() = runTest {
+        val service = service(repo(minimalRoot), repo(advancedRoot), provides = mapOf("minecraft" to "26.2"))
+
+        val res = assertInstanceOf(AssetFetchResult.NoCompatibleVersionFound::class.java, service.get("maps/maze", "map.txt"))
+
+        // minimal doesn't have the maze, so it has no problem to report
+        val problem = res.problems.single()
+        assertEquals("advanced", problem.repoId)
+        assertTrue("version 1" in problem.message && "version 2" in problem.message, problem.message)
+        assertTrue("minecraft" in problem.message, problem.message)
+    }
+
+    @Test
+    fun lockedVersionUnavailable_get_reportsReason() = runTest {
+        val service = service(repo(minimalRoot), locks = listOf(AssetLock("maps/spleef/arena", "5")))
+
+        val res = assertInstanceOf(AssetFetchResult.LockedVersionUnavailable::class.java, service.get("maps/spleef/arena", "map.txt"))
+
+        val problem = res.problems.single()
+        assertEquals("minimal", problem.repoId)
+        assertTrue("5" in problem.message, problem.message)
+    }
+
+    @Test
+    fun repoUnavailable_get_reportsFailure() = runTest {
+        val service = service(unreachableRepo(), repo(minimalRoot))
+
+        val res = assertInstanceOf(AssetFetchResult.RepoUnavailable::class.java, service.get("maps/parkour/does_not_exist", "map.txt"))
+
+        val problem = res.problems.single()
+        assertEquals("unreachable", problem.repoId)
+        assertTrue("Simulated connection failure" in problem.message, problem.message)
+    }
+
+    @Test
+    fun failingFileFetch_get_reportsFailure() = runTest {
+        val service = service(failingFilesRepo(minimalRoot))
+
+        val res = assertInstanceOf(AssetFetchResult.RepoUnavailable::class.java, service.get("maps/spleef/arena", "map.txt"))
+
+        assertEquals(listOf("failing_files"), res.problems.map { it.repoId })
+    }
+
+    @Test
+    fun unreachableRepo_getListing_partialSuccessReportsProblem() = runTest {
+        val service = service(unreachableRepo(), repo(minimalRoot))
+
+        val res = assertInstanceOf(AssetListingResult.Success::class.java, service.getListing("maps/spleef"))
+
+        assertEquals(listOf("maps/spleef/arena", "maps/spleef/snow_valley"), res.listing.items.map { it.item.asset })
+        assertEquals(listOf("unreachable"), res.problems.map { it.repoId })
+    }
+
+    @Test
+    fun lockedVersionUnavailable_getListing_reportsReason() = runTest {
+        // advanced spleef listing v2 and v3 both exist; lock to v3, which requires minecraft >=26.3
+        val service = service(repo(advancedRoot), provides = mapOf("minecraft" to "26.2"), locks = listOf(AssetLock("maps/spleef", "3")))
+
+        val res = assertInstanceOf(AssetListingResult.LockedVersionUnavailable::class.java, service.getListing("maps/spleef"))
+
+        assertEquals(listOf("advanced"), res.problems.map { it.repoId })
+    }
+
+    @Test
+    fun getListing_keepsOrder() = runTest {
+        val service = service(repo(advancedRoot), repo(minimalRoot))
+
+        val res = service.getListing("maps/parkour").listing()
+
+        // advanced items first, in index.yml order, then the remaining items of minimal
+        assertEquals(
+            listOf("maps/parkour/tower", "maps/parkour/jungle", "maps/parkour/cave"),
+            res.items.map { it.item.asset },
+        )
+    }
+
+    @Test
+    fun closed_requestsFail() = runTest {
+        val service = service(repo(minimalRoot))
+        service.close()
+
+        assertInstanceOf(IllegalStateException::class.java, runCatching { service.get("maps/spleef/arena", "map.txt") }.exceptionOrNull())
+        assertInstanceOf(IllegalStateException::class.java, runCatching { service.getListing("maps/spleef") }.exceptionOrNull())
+        assertThrows(IllegalStateException::class.java) { service.getAsync("maps/spleef/arena", "map.txt") }
+        assertThrows(IllegalStateException::class.java) { service.getListingAsync("maps/spleef") }
+
+        // closing again has no effect
+        service.close()
+    }
+
+    @Test
+    fun results_readableToString() {
+        assertEquals("AssetNotFound", AssetFetchResult.AssetNotFound.toString())
+        assertEquals("FileNotFound", AssetFetchResult.FileNotFound.toString())
+        assertEquals("AssetNotFound", AssetListingResult.AssetNotFound.toString())
     }
 
     private fun repo(root: Path, id: String = root.fileName.toString()) = AssetRepo(id, UriRepoTransport(root.toUri(), logger), logger)
