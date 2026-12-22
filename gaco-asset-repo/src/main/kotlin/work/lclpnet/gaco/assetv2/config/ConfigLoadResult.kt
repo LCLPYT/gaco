@@ -1,7 +1,5 @@
 package work.lclpnet.gaco.assetv2.config
 
-import java.io.IOException
-
 sealed interface ConfigLoadResult {
 
     data class Success(

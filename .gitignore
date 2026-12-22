@@ -4,7 +4,7 @@
 build/
 out/
 classes/
-repo/
+/repo/
 publish.properties
 
 # eclipse

@@ -388,16 +388,20 @@ sealed interface AssetFetchResult {
     object AssetNotFound : AssetFetchResult
     object NoCompatibleVersionFound : AssetFetchResult
     object FileNotFound : AssetFetchResult
+
     /** The asset is locked to a version that doesn't exist or doesn't satisfy its constraints in any repository. */
     object LockedVersionUnavailable : AssetFetchResult
+
     /** A repository failed (e.g. it is unreachable) and no other repository could provide the asset. */
     object RepoUnavailable : AssetFetchResult
+
     /** The asset path or file path is invalid, e.g. it contains `..` or a reserved name. */
     data class InvalidPath(val reason: String) : AssetFetchResult
 }
 
 sealed interface AssetListingResult {
     data class Success(val listing: ResolvedListing) : AssetListingResult
+
     /** The asset path is invalid, e.g. it contains `..` or a reserved name. */
     data class InvalidPath(val reason: String) : AssetListingResult
 }

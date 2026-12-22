@@ -21,7 +21,7 @@ import kotlin.io.path.readText
  * @param env Environment variable lookup for `${env:NAME}` placeholders.
  * @param workingDir Directory that relative paths of `${file:path}` placeholders are resolved against.
  */
-class AssetRepoConfigParser(
+class AssetRepoConfigParser @JvmOverloads constructor(
     private val logger: Logger,
     private val env: (String) -> String? = System::getenv,
     private val workingDir: Path = Path.of(""),

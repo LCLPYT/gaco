@@ -35,7 +35,12 @@ publishing {
     }
 }
 
-tasks.register<JavaExec>("runExample") {
+tasks.register<JavaExec>("runKotlinExample") {
     classpath = sourceSets["example"].runtimeClasspath
-    mainClass = "org.example.AssetRepoExampleKt"
+    mainClass = "KotlinExampleKt"
+}
+
+tasks.register<JavaExec>("runJavaExample") {
+    classpath = sourceSets["example"].runtimeClasspath
+    mainClass = "JavaExample"
 }

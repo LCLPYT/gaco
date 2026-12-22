@@ -1,14 +1,9 @@
-package org.example
-
+import kotlinx.coroutines.runBlocking
 import org.slf4j.LoggerFactory
-import work.lclpnet.gaco.assetv2.AssetRepo
-import work.lclpnet.gaco.assetv2.AssetService
+import work.lclpnet.gaco.assetv2.AssetFetchResult
 import work.lclpnet.gaco.assetv2.AssetServiceFactory
-import work.lclpnet.gaco.assetv2.UriRepoTransport
-import work.lclpnet.gaco.assetv2.cache.RepoCache
 import work.lclpnet.gaco.assetv2.config.AssetRepoConfigParser
 import work.lclpnet.gaco.assetv2.config.ConfigLoadResult
-import java.nio.file.Path
 
 fun main() {
     val logger = LoggerFactory.getLogger("example")
@@ -34,4 +29,16 @@ fun main() {
     )
 
     println(assetService)
+
+    runBlocking {
+        val data = when (val res = assetService.get("foo/bar", "test.txt")) {
+            is AssetFetchResult.Success -> res.data.use {
+                it.readAllBytes().decodeToString()
+            }
+
+            else -> error("Unexpected asset get error: $res")
+        }
+
+        print(data)
+    }
 }
