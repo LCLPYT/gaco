@@ -1,0 +1,3 @@
+# the listing version exists, but its index.yml is malformed
+versions:
+  - id: 1

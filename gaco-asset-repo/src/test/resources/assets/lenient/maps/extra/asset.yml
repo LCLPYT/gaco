@@ -1,0 +1,6 @@
+# unknown properties are ignored
+description: an asset with additional properties
+versions:
+  - id: 1
+    changelog: initial version
+    depends: {}
