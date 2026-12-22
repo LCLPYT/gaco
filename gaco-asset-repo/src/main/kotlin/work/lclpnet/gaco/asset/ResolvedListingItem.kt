@@ -5,7 +5,7 @@ package work.lclpnet.gaco.asset
  * @param item The listing item.
  * @param repoId The id of the repository whose listing provided the item.
  */
-data class ResolvedListingItem(
+public data class ResolvedListingItem(
     val item: ListingItem,
     val repoId: String,
 )

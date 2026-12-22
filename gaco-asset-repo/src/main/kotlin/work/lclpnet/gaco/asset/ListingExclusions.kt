@@ -10,23 +10,23 @@ import work.lclpnet.gaco.asset.internal.normalizeAssetPath
  *   As the last segment, it matches at least one segment
  * - All other characters match literally.
  */
-class ListingExclusions(patterns: Collection<String>) {
+public class ListingExclusions(patterns: Collection<String>) {
 
     private val regexes: List<Regex> = patterns.map(::compile)
 
-    fun isExcluded(assetPath: String): Boolean {
+    public fun isExcluded(assetPath: String): Boolean {
         val path = normalizeAssetPath(assetPath)
 
         return regexes.any { it.matches(path) }
     }
 
-    fun isEmpty(): Boolean = regexes.isEmpty()
+    public fun isEmpty(): Boolean = regexes.isEmpty()
 
     override fun toString(): String = "ListingExclusions{${regexes.map { it.pattern }}}"
 
-    companion object {
+    public companion object {
         @JvmField
-        val NONE = ListingExclusions(listOf())
+        public val NONE: ListingExclusions = ListingExclusions(listOf())
 
         /** @throws IllegalArgumentException If the pattern is empty. */
         internal fun compile(pattern: String): Regex {

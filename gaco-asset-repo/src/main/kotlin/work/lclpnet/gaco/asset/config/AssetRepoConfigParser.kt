@@ -23,7 +23,7 @@ import kotlin.io.path.readText
  * @param env Environment variable lookup for `${env:NAME}` placeholders.
  * @param workingDir Directory that relative paths of `${file:path}` placeholders are resolved against.
  */
-class AssetRepoConfigParser @JvmOverloads constructor(
+public class AssetRepoConfigParser @JvmOverloads constructor(
     private val logger: Logger,
     private val env: (String) -> String? = System::getenv,
     private val workingDir: Path = Path.of(""),
@@ -45,7 +45,7 @@ class AssetRepoConfigParser @JvmOverloads constructor(
             .setDisableSubstitutionInValues(true)
     }
 
-    fun load(yamlText: String): ConfigLoadResult {
+    public fun load(yamlText: String): ConfigLoadResult {
         val root = try {
             yaml.parseToYamlNode(yamlText)
         } catch (e: YamlException) {
@@ -219,7 +219,7 @@ class AssetRepoConfigParser @JvmOverloads constructor(
 
     private class PlaceholderException(override val message: String, val location: Location) : Exception(message)
 
-    companion object {
-        const val SUPPORTED_VERSION = 1
+    public companion object {
+        public const val SUPPORTED_VERSION: Int = 1
     }
 }

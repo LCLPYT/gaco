@@ -9,7 +9,7 @@ import work.lclpnet.gaco.asset.internal.normalizeAssetPath
  * A lock with a repository id only applies to that repository and takes precedence over a lock without one.
  * A lock without a repository id applies to all repositories.
  */
-class VersionLocks(locks: Collection<AssetLock>) {
+public class VersionLocks(locks: Collection<AssetLock>) {
 
     private val global: Map<String, String>
     private val perRepo: Map<Pair<String, String>, String>
@@ -37,18 +37,18 @@ class VersionLocks(locks: Collection<AssetLock>) {
     }
 
     /** @return The version the asset is locked to in the given repository, or `null` if it is not locked. */
-    fun lockedVersion(assetPath: String, repoId: String): String? {
+    public fun lockedVersion(assetPath: String, repoId: String): String? {
         val asset = normalizeAssetPath(assetPath)
 
         return perRepo[asset to repoId] ?: global[asset]
     }
 
-    fun isEmpty(): Boolean = global.isEmpty() && perRepo.isEmpty()
+    public fun isEmpty(): Boolean = global.isEmpty() && perRepo.isEmpty()
 
     override fun toString(): String = "VersionLocks{global=$global, perRepo=$perRepo}"
 
-    companion object {
+    public companion object {
         @JvmField
-        val NONE = VersionLocks(listOf())
+        public val NONE: VersionLocks = VersionLocks(listOf())
     }
 }

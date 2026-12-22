@@ -7,7 +7,7 @@ import kotlin.time.Duration.Companion.seconds
 /**
  * Caching-relevant information of an HTTP response (see RFC 9111).
  */
-data class CacheControl(
+public data class CacheControl(
     val maxAge: Duration? = null,
     val noStore: Boolean = false,
     val noCache: Boolean = false,
@@ -19,15 +19,15 @@ data class CacheControl(
     val effectiveMaxAge: Duration?
         get() = if (noCache) Duration.ZERO else maxAge
 
-    companion object {
+    public companion object {
 
-        fun fromHeaders(headers: HttpHeaders): CacheControl = parse(
+        public fun fromHeaders(headers: HttpHeaders): CacheControl = parse(
             cacheControl = headers.allValues("Cache-Control").joinToString(",").ifEmpty { null },
             etag = headers.firstValue("ETag").orElse(null),
             lastModified = headers.firstValue("Last-Modified").orElse(null),
         )
 
-        fun parse(cacheControl: String?, etag: String? = null, lastModified: String? = null): CacheControl {
+        public fun parse(cacheControl: String?, etag: String? = null, lastModified: String? = null): CacheControl {
             var maxAge: Duration? = null
             var noStore = false
             var noCache = false

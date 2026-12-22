@@ -3,7 +3,7 @@ package work.lclpnet.gaco.asset.config
 import kotlinx.serialization.Serializable
 
 @Serializable
-data class AssetRepoConfig(
+public data class AssetRepoConfig(
     val version: Int,
     val repositories: List<RepositoryConfig> = listOf(),
     val locks: List<AssetLock> = listOf(),
@@ -12,7 +12,7 @@ data class AssetRepoConfig(
 )
 
 @Serializable
-data class RepositoryConfig(
+public data class RepositoryConfig(
     /** Used for repository-specific version locks and cache storage. */
     val id: String,
     /** A URI or a local file path */
@@ -23,7 +23,7 @@ data class RepositoryConfig(
 )
 
 @Serializable
-data class AssetLock(
+public data class AssetLock(
     val asset: String,
     val version: String,
     /** The repository the lock applies to, or null to apply to all repositories. */

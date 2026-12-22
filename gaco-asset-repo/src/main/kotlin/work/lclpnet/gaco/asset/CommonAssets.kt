@@ -1,5 +1,5 @@
 package work.lclpnet.gaco.asset
 
-object CommonAssets {
-    const val MAPS = "maps"
+public object CommonAssets {
+    public const val MAPS: String = "maps"
 }

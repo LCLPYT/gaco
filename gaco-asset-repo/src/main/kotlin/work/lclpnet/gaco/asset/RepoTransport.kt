@@ -6,7 +6,7 @@ import java.io.InputStream
  * Transport of a single asset repository.
  * Implementations must be safe to use from multiple coroutines concurrently.
  */
-interface RepoTransport : AutoCloseable {
+public interface RepoTransport : AutoCloseable {
 
     /**
      * Open a file of the repository.
@@ -19,7 +19,7 @@ interface RepoTransport : AutoCloseable {
      * @throws java.io.IOException If the file exists, or might exist, but can't be fetched, e.g. due to network issues.
      * @throws IllegalStateException If the transport is closed.
      */
-    suspend fun getFile(path: String): InputStream?
+    public suspend fun getFile(path: String): InputStream?
 
     /**
      * Release the resources of this transport.

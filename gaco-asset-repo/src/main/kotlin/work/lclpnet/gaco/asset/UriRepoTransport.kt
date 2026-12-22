@@ -31,10 +31,10 @@ import kotlin.time.toJavaDuration
  * @param auth Credentials sent with HTTP requests to the origin of [root].
  * @throws IllegalArgumentException If the uri scheme is not supported, or if [auth] is set for a plain `http:` root that is not a loopback address, or if the auth header is invalid.
  */
-class UriRepoTransport @JvmOverloads constructor(
+public class UriRepoTransport @JvmOverloads constructor(
     root: URI,
     private val logger: Logger,
-    val cache: RepoCache? = null,
+    public val cache: RepoCache? = null,
     auth: RepositoryAuth? = null,
 ) : RepoTransport {
 
@@ -45,7 +45,7 @@ class UriRepoTransport @JvmOverloads constructor(
         }
     }
 
-    val root: URI = if (root.rawPath.endsWith("/")) {
+    public val root: URI = if (root.rawPath.endsWith("/")) {
         root
     } else {
         root.resolve(root.rawPath + "/")
@@ -348,7 +348,7 @@ class UriRepoTransport @JvmOverloads constructor(
         }
     }
 
-    companion object {
+    private companion object {
         private const val MAX_REDIRECTS = 5
         private val SUPPORTED_SCHEMES = setOf("file", "http", "https")
         private val REDIRECT_CODES = setOf(301, 302, 303, 307, 308)

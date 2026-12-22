@@ -22,15 +22,15 @@ import java.util.concurrent.atomic.AtomicBoolean
 /**
  * Fetches assets from given repositories.
  */
-class AssetService(
-    val repos: List<AssetRepo>,
-    val logger: Logger,
+public class AssetService(
+    public val repos: List<AssetRepo>,
+    public val logger: Logger,
     /** The versions provided by the consumer, used to check the `depends` constraints of asset versions. */
-    val provides: ProvidedVersions = ProvidedVersions.EMPTY,
+    public val provides: ProvidedVersions = ProvidedVersions.EMPTY,
     /** Pins assets to exact versions. */
-    val locks: VersionLocks = VersionLocks.NONE,
+    public val locks: VersionLocks = VersionLocks.NONE,
     /** Assets hidden from [getListing]. They can still be fetched directly. */
-    val exclusions: ListingExclusions = ListingExclusions.NONE,
+    public val exclusions: ListingExclusions = ListingExclusions.NONE,
 ) : AutoCloseable {
 
     private val javaScopeDelegate = lazy { CoroutineScope(SupervisorJob() + Dispatchers.IO) }
@@ -45,7 +45,7 @@ class AssetService(
      * On success, the caller owns the stream and must close it.
      * @throws IllegalStateException If this service is closed.
      */
-    suspend fun get(asset: String, file: String): AssetFetchResult {
+    public suspend fun get(asset: String, file: String): AssetFetchResult {
         checkOpen()
 
         logger.debug("AssetService::get {} {}", asset, file)
@@ -109,7 +109,7 @@ class AssetService(
      * could provide the listing.
      * @throws IllegalStateException If this service is closed.
      */
-    suspend fun getListing(assetPath: String): AssetListingResult {
+    public suspend fun getListing(assetPath: String): AssetListingResult {
         checkOpen()
 
         logger.debug("AssetService::getListing {}", assetPath)
@@ -177,7 +177,7 @@ class AssetService(
      * If the service is closed while the fetch is pending, the future is cancelled.
      * @throws IllegalStateException If this service is closed.
      */
-    fun getAsync(asset: String, file: String): CompletableFuture<AssetFetchResult> {
+    public fun getAsync(asset: String, file: String): CompletableFuture<AssetFetchResult> {
         checkOpen()
 
         return javaScope.ownedFuture(onDropped = { (it as? AssetFetchResult.Success)?.data?.close() }) {
@@ -191,7 +191,7 @@ class AssetService(
      * If the service is closed while the request is pending, the future is cancelled.
      * @throws IllegalStateException If this service is closed.
      */
-    fun getListingAsync(assetPath: String): CompletableFuture<AssetListingResult> {
+    public fun getListingAsync(assetPath: String): CompletableFuture<AssetListingResult> {
         checkOpen()
 
         return javaScope.ownedFuture {

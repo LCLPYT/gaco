@@ -41,13 +41,13 @@ import kotlin.time.toJavaDuration
  *  Possible fixes: store contents and metadata in a single atomically written file, keep a content hash in the
  *  metadata and verify it on lookup, use file locks, or deduplicate in-flight requests per path.
  */
-class RepoCache(
+public class RepoCache(
     rootDir: Path,
-    val logger: Logger,
-    val clock: Clock = Clock.systemUTC(),
-    val defaultMaxAge: Duration = 1.hours,
+    public val logger: Logger,
+    public val clock: Clock = Clock.systemUTC(),
+    public val defaultMaxAge: Duration = 1.hours,
 ) {
-    val rootDir: Path = rootDir.toAbsolutePath().normalize()
+    public val rootDir: Path = rootDir.toAbsolutePath().normalize()
 
     private val filesDir = this.rootDir.resolve("files")
     private val metaDir = this.rootDir.resolve("meta")
@@ -57,7 +57,7 @@ class RepoCache(
      * @return The cache entry, or `null` if the file is not cached.
      * @throws IllegalArgumentException If the path is not a valid relative repository path.
      */
-    suspend fun lookup(path: String): RepoCacheEntry? = withContext(Dispatchers.IO) {
+    public suspend fun lookup(path: String): RepoCacheEntry? = withContext(Dispatchers.IO) {
         val file = resolveFile(path)
 
         if (!file.isRegularFile()) return@withContext null
@@ -80,7 +80,7 @@ class RepoCache(
      * Store a file in the cache.
      * The cache takes ownership of [data] and always closes it, also if the coroutine is cancelled.
      */
-    suspend fun store(path: String, data: InputStream, cacheControl: CacheControl): RepoCacheStoreResult {
+    public suspend fun store(path: String, data: InputStream, cacheControl: CacheControl): RepoCacheStoreResult {
         // closed outside withContext, so that it is closed even if the IO block never runs due to cancellation
         return data.use {
             val file = resolveFile(path)
@@ -128,7 +128,7 @@ class RepoCache(
      * Mark an entry as re-validated, e.g. after a `304 Not Modified` response.
      * Validators and max age from [cacheControl] replace the stored ones, if present.
      */
-    suspend fun refresh(entry: RepoCacheEntry, cacheControl: CacheControl): RepoCacheEntry {
+    public suspend fun refresh(entry: RepoCacheEntry, cacheControl: CacheControl): RepoCacheEntry {
         if (isImmutable(entry.path)) return entry
 
         val old = entry.metadata
@@ -148,7 +148,7 @@ class RepoCache(
     }
 
     /** Remove a file and its metadata from the cache. */
-    suspend fun remove(path: String) {
+    public suspend fun remove(path: String) {
         val file = resolveFile(path)
         val metaFile = resolveMetaFile(path)
 
@@ -249,19 +249,19 @@ class RepoCache(
  * A cached file.
  * @param fresh Whether the entry can be served without re-validation, as of the lookup time.
  */
-data class RepoCacheEntry(
+public data class RepoCacheEntry(
     val path: String,
     val file: Path,
     val metadata: CacheMetadata?,
     val fresh: Boolean,
 ) {
     /** Open the cached file. */
-    suspend fun open(): InputStream = acquireOnIo {
+    public suspend fun open(): InputStream = acquireOnIo {
         file.inputStream()
     }
 }
 
-data class CacheMetadata(
+public data class CacheMetadata(
     val fetchedAt: Instant,
     val etag: String? = null,
     val lastModified: String? = null,
@@ -269,7 +269,7 @@ data class CacheMetadata(
     val maxAge: Duration? = null,
 )
 
-sealed interface RepoCacheStoreResult {
-    data class Success(val entry: RepoCacheEntry) : RepoCacheStoreResult
-    data class Error(val error: Throwable) : RepoCacheStoreResult
+public sealed interface RepoCacheStoreResult {
+    public data class Success(val entry: RepoCacheEntry) : RepoCacheStoreResult
+    public data class Error(val error: Throwable) : RepoCacheStoreResult
 }

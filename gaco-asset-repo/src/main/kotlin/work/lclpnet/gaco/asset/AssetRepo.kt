@@ -14,8 +14,8 @@ import java.io.InputStream
  * @param id The repository id, used for identification in [AssetService], for example.
  * @param transport The transport used to access the repository. The repository takes ownership of it.
  */
-class AssetRepo(
-    val id: String,
+public class AssetRepo(
+    public val id: String,
     internal val transport: RepoTransport,
     private val logger: Logger,
 ) : AutoCloseable {
@@ -43,7 +43,7 @@ class AssetRepo(
      * Open a file of the repository, see [RepoTransport.getFile].
      * @return The file content, or `null` if the file does not exist. The caller owns the stream and must close it.
      */
-    suspend fun getFile(path: String): InputStream? {
+    public suspend fun getFile(path: String): InputStream? {
         logger.debug("{}::getFile {}", this, path)
 
         return transport.getFile(path)

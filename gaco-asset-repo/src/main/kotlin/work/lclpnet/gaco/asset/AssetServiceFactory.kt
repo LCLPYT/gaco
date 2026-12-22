@@ -17,10 +17,10 @@ import java.nio.file.Path
  * If `null`, cache is disabled.
  * @param workingDir Directory that local repository paths are resolved against.
  */
-class AssetServiceFactory @JvmOverloads constructor(
-    val logger: Logger,
-    val cacheDir: Path?,
-    val workingDir: Path = Path.of(""),
+public class AssetServiceFactory @JvmOverloads constructor(
+    public val logger: Logger,
+    public val cacheDir: Path?,
+    public val workingDir: Path = Path.of(""),
 ) {
 
     /**
@@ -31,7 +31,7 @@ class AssetServiceFactory @JvmOverloads constructor(
      * @throws IllegalArgumentException If a value of [provides] is invalid. If the config is not validated, it may also throw if the config contains invalid items.
      */
     @JvmOverloads
-    fun create(config: AssetRepoConfig, provides: Map<String, Any> = mapOf()): AssetService {
+    public fun create(config: AssetRepoConfig, provides: Map<String, Any> = mapOf()): AssetService {
         val providedVersions = ProvidedVersions.of(provides + config.provides)
 
         val seenIds = mutableSetOf<String>()
@@ -121,12 +121,12 @@ class AssetServiceFactory @JvmOverloads constructor(
 
     private fun isValidId(id: String): Boolean = ID_PATTERN.matches(id) && id != "." && id != ".."
 
-    companion object {
+    public companion object {
         private val ID_PATTERN = Regex("[A-Za-z0-9_.-]+")
         private val CACHEABLE_SCHEMES = setOf("http", "https")
 
         @JvmStatic
-        fun getSharedCacheDir(type: String): Path = OsUtil.getCacheDir()
+        public fun getSharedCacheDir(type: String): Path = OsUtil.getCacheDir()
             .resolve("mc-game-commons")
             .resolve("assets")
             .resolve(type)

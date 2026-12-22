@@ -9,6 +9,10 @@ extra["kibuModules"] = listOf(
 
 extra["gacoModules"] = listOf<String>()
 
+kotlin {
+    explicitApi()
+}
+
 sourceSets {
     create("example") {
         compileClasspath += sourceSets.main.get().compileClasspath + sourceSets.main.get().output

@@ -16,7 +16,6 @@ kotlin = "2.5.0"
 lombok = "9.4.0"
 minecraft = "26.4"
 mockito = "5.23.0"
-sqlite-jdbc = "3.49.1.0+2025-07-12"
 
 [plugins]
 fabric-loom = { id = "net.fabricmc.fabric-loom", version.ref = "fabric-loom" }
@@ -46,4 +45,3 @@ kotlinx-coroutines-core = { group = "org.jetbrains.kotlinx", name = "kotlinx-cor
 kotlinx-coroutines-test = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-test", version.ref = "coroutines" }
 minecraft = { module = "com.mojang:minecraft", version.ref = "minecraft" }
 mockito-core = { module = "org.mockito:mockito-core", version.ref = "mockito" }
-sqlite-jdbc = { module = "maven.modrinth:minecraft-sqlite-jdbc", version.ref = "sqlite-jdbc" }

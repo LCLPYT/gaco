@@ -8,7 +8,7 @@ import net.fabricmc.loader.api.metadata.version.VersionPredicate
  * Key -> version registry.
  * e.g. `minecraft: "26.3"` or `map_format: 4`.
  */
-class ProvidedVersions private constructor(
+public class ProvidedVersions private constructor(
     private val versions: Map<String, Version>,
 ) {
 
@@ -18,7 +18,7 @@ class ProvidedVersions private constructor(
      * @param reporter Receives a human-readable reason if a constraint is not satisfied.
      * @return Whether every constraint is satisfied.
      */
-    fun satisfies(depends: Map<String, String>, reporter: (String) -> Unit = {}): Boolean {
+    public fun satisfies(depends: Map<String, String>, reporter: (String) -> Unit = {}): Boolean {
         for ([key, constraint] in depends) {
             val predicate = try {
                 VersionPredicate.parse(constraint)
@@ -47,9 +47,9 @@ class ProvidedVersions private constructor(
 
     override fun hashCode(): Int = versions.hashCode()
 
-    companion object {
+    public companion object {
         @JvmField
-        val EMPTY = ProvidedVersions(mapOf())
+        public val EMPTY: ProvidedVersions = ProvidedVersions(mapOf())
 
         /**
          * Creates provided versions from plain values.
@@ -57,7 +57,7 @@ class ProvidedVersions private constructor(
          * @throws IllegalArgumentException If a value has an unsupported type or is no valid version.
          */
         @JvmStatic
-        fun of(versions: Map<String, Any>): ProvidedVersions {
+        public fun of(versions: Map<String, Any>): ProvidedVersions {
             return ProvidedVersions(versions.mapValues { (key, value) -> parseVersion(key, value) })
         }
 

@@ -4,11 +4,11 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 @Serializable
-sealed interface RepositoryAuth {
+public sealed interface RepositoryAuth {
 
     @Serializable
     @SerialName("header")
-    data class Header(
+    public data class Header(
         val header: String = "Authorization",
         val value: String,
     ) : RepositoryAuth {
@@ -17,7 +17,7 @@ sealed interface RepositoryAuth {
 
     @Serializable
     @SerialName("basic")
-    data class Basic(
+    public data class Basic(
         val user: String,
         val password: String,
     ) : RepositoryAuth {
