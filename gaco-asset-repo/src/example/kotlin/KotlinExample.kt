@@ -5,7 +5,7 @@ import work.lclpnet.gaco.asset.AssetServiceFactory
 import work.lclpnet.gaco.asset.config.AssetRepoConfigParser
 import work.lclpnet.gaco.asset.config.ConfigLoadResult
 
-// run from the project root: ./gradlew gaco-asset-repo:runJavaExample
+// run from the project root: ./gradlew gaco-asset-repo:runKotlinExample
 fun main() {
     val logger = LoggerFactory.getLogger("example")
 
