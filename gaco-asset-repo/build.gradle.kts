@@ -9,6 +9,13 @@ extra["kibuModules"] = listOf(
 
 extra["gacoModules"] = listOf<String>()
 
+sourceSets {
+    create("example") {
+        compileClasspath += sourceSets.main.get().compileClasspath + sourceSets.main.get().output
+        runtimeClasspath += sourceSets.main.get().runtimeClasspath + sourceSets.main.get().output
+    }
+}
+
 dependencies {
     implementation(libs.sqlite.jdbc)
     implementation(libs.kotaml.core)
@@ -26,4 +33,9 @@ publishing {
             }
         }
     }
+}
+
+tasks.register<JavaExec>("runExample") {
+    classpath = sourceSets["example"].runtimeClasspath
+    mainClass = "org.example.AssetRepoExampleKt"
 }

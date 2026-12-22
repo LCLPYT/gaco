@@ -344,6 +344,8 @@ class AssetService(
             logger.debug("AssetService::pickAssetVersion asset {} version {}: {}", assetPath, version.id, reason)
         }
     }
+
+    override fun toString(): String = "AssetService{repos=$repos}"
 }
 
 /**
