@@ -1,9 +1,9 @@
-package work.lclpnet.gaco.asset.model.resolved
+package work.lclpnet.gaco.asset.internal
 
 import work.lclpnet.gaco.asset.AssetRepo
-import work.lclpnet.gaco.asset.model.AssetVersion
+import work.lclpnet.gaco.asset.internal.format.AssetVersion
 
-data class ResolvedAsset(
+internal data class ResolvedAsset(
     val path: String,
     val version: AssetVersion,
     val repo: AssetRepo,

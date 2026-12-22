@@ -1,12 +1,11 @@
-package work.lclpnet.gaco.asset.model
+package work.lclpnet.gaco.asset.internal.format
 
 import com.charleskorn.kaml.YamlNode
 import kotlinx.serialization.Serializable
-import work.lclpnet.gaco.asset.model.resolved.ListingItem
-import work.lclpnet.gaco.asset.util.toKotlin
+import work.lclpnet.gaco.asset.ListingItem
 
 @Serializable
-data class AssetListingItem(
+internal data class AssetListingItem(
     val asset: String,
     val properties: Map<String, YamlNode> = mapOf(),
 )

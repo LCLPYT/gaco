@@ -1,10 +1,12 @@
-package work.lclpnet.gaco.asset.util
+package work.lclpnet.gaco.asset.internal
 
 import net.fabricmc.loader.api.SemanticVersion
 import net.fabricmc.loader.api.Version
 import net.fabricmc.loader.api.VersionParsingException
+import org.slf4j.Logger
+import work.lclpnet.gaco.asset.internal.format.AssetVersion
 
-sealed interface VersioningScheme<T : Any> {
+internal sealed interface VersioningScheme<T : Any> {
 
     fun convertValue(v: Any): T
 
@@ -53,6 +55,40 @@ sealed interface VersioningScheme<T : Any> {
                 false
             } -> SemverScheme
             else -> null
+        }
+    }
+}
+
+/**
+ * Returns a comparator that orders asset versions in ascending order.
+ * This supports different versioning schemes; the correct versioning scheme is computed beforehand.
+ */
+internal fun versionComparator(versions: List<AssetVersion>, logger: Logger): Comparator<AssetVersion>? {
+    if (versions.isEmpty()) {
+        logger.debug("AssetService::pickAssetVersion no versions given")
+        return null
+    }
+
+    val versioningScheme = detectVersioningScheme(versions)
+        ?: throw IllegalStateException("Impossible state: Expected a versioning scheme for non empty version list")
+
+    logger.debug("AssetService::pickAssetVersion detected versioning scheme {}", versioningScheme)
+
+    return { x, y ->
+        versioningScheme.compareRaw(x.id, y.id)
+    }
+}
+
+internal fun detectVersioningScheme(versions: Iterable<AssetVersion>): VersioningScheme<out Any>? {
+    // ensure consistent versioning scheme
+    return versions.fold(null) { prev, version ->
+        val scheme = VersioningScheme.detect(version.id)
+            ?: throw IllegalStateException("Unsupported version format: ${version.id}")
+
+        if (prev == null || prev == scheme) {
+            scheme
+        } else {
+            throw IllegalStateException("Inconsistent version format: version ${version.id} implies format $scheme, but previous entries implied $prev")
         }
     }
 }

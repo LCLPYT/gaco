@@ -1,12 +1,11 @@
 package work.lclpnet.gaco.asset
 
-import com.charleskorn.kaml.Yaml
-import com.charleskorn.kaml.YamlConfiguration
 import com.charleskorn.kaml.decodeFromStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.slf4j.Logger
-import work.lclpnet.gaco.asset.model.AssetManifest
+import work.lclpnet.gaco.asset.internal.format.AssetManifest
+import work.lclpnet.gaco.asset.internal.format.RepoYaml
 import java.io.InputStream
 
 /**
@@ -23,19 +22,19 @@ class AssetRepo(
 
     /**
      * Fetch the `asset.yml` of an asset.
-     * @param path A valid asset path, see [work.lclpnet.gaco.asset.util.assetPathError].
+     * @param path A valid asset path, see [work.lclpnet.gaco.asset.internal.assetPathError].
      * @return The parsed manifest, or `null` if the asset does not exist in this repository.
      * @throws java.io.IOException If the repository fails to provide the file.
      * @throws kotlinx.serialization.SerializationException If the manifest is malformed.
      */
-    suspend fun getManifest(path: String): AssetManifest? {
+    internal suspend fun getManifest(path: String): AssetManifest? {
         val path = path.removeSuffix("/")
 
         logger.debug("{}::getManifest {}", this, path)
 
         return withContext(Dispatchers.IO) {
             transport.getFile("$path/asset.yml")?.use {
-                REPO_YAML.decodeFromStream<AssetManifest>(it)
+                RepoYaml.decodeFromStream<AssetManifest>(it)
             }
         }
     }
@@ -56,9 +55,5 @@ class AssetRepo(
 
     override fun toString(): String {
         return "AssetRepo{id=$id, $transport}"
-    }
-
-    companion object {
-        internal val REPO_YAML = Yaml(configuration = YamlConfiguration(strictMode = false))
     }
 }

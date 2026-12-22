@@ -1,4 +1,4 @@
-package work.lclpnet.gaco.asset.model.resolved
+package work.lclpnet.gaco.asset
 
 /**
  * An item of an [ResolvedListing].

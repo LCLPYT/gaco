@@ -1,9 +1,9 @@
-package work.lclpnet.gaco.asset.model
+package work.lclpnet.gaco.asset.internal.format
 
 import kotlinx.serialization.Serializable
 
 @Serializable
-data class AssetVersion(
+internal data class AssetVersion(
     val id: String,
     val depends: Map<String, String> = mapOf(),
 )

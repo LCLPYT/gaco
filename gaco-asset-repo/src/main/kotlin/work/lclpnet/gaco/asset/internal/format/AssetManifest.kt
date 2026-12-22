@@ -1,4 +1,4 @@
-package work.lclpnet.gaco.asset.model
+package work.lclpnet.gaco.asset.internal.format
 
 import kotlinx.serialization.Serializable
 
@@ -6,6 +6,6 @@ import kotlinx.serialization.Serializable
  * Content of `asset.yml`, describing the available versions of an asset.
  */
 @Serializable
-data class AssetManifest(
+internal data class AssetManifest(
     val versions: List<AssetVersion>
 )

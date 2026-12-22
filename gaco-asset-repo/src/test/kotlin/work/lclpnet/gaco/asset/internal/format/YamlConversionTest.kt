@@ -1,4 +1,4 @@
-package work.lclpnet.gaco.asset.util
+package work.lclpnet.gaco.asset.internal.format
 
 import com.charleskorn.kaml.Yaml
 import org.junit.jupiter.api.Assertions.assertEquals

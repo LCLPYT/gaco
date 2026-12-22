@@ -3,7 +3,7 @@ package work.lclpnet.gaco.asset.cache
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.slf4j.Logger
-import work.lclpnet.gaco.asset.util.acquireOnIo
+import work.lclpnet.gaco.asset.internal.acquireOnIo
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream

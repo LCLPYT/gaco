@@ -3,17 +3,19 @@ package work.lclpnet.gaco.asset
 import com.charleskorn.kaml.decodeFromStream
 import kotlinx.coroutines.*
 import org.slf4j.Logger
-import work.lclpnet.gaco.asset.model.AssetListing
-import work.lclpnet.gaco.asset.model.AssetManifest
-import work.lclpnet.gaco.asset.model.AssetVersion
-import work.lclpnet.gaco.asset.model.toListingItem
-import work.lclpnet.gaco.asset.model.resolved.ResolvedAsset
-import work.lclpnet.gaco.asset.model.resolved.ResolvedListing
-import work.lclpnet.gaco.asset.model.resolved.ResolvedListingItem
-import work.lclpnet.gaco.asset.util.VersioningScheme
-import work.lclpnet.gaco.asset.util.assetPathError
-import work.lclpnet.gaco.asset.util.ownedFuture
-import work.lclpnet.gaco.asset.util.repoPathError
+import work.lclpnet.gaco.asset.internal.format.AssetListing
+import work.lclpnet.gaco.asset.internal.format.RepoYaml
+import work.lclpnet.gaco.asset.internal.format.AssetManifest
+import work.lclpnet.gaco.asset.internal.format.AssetVersion
+import work.lclpnet.gaco.asset.internal.format.toListingItem
+import work.lclpnet.gaco.asset.internal.ResolvedAsset
+import work.lclpnet.gaco.asset.internal.VersioningScheme
+import work.lclpnet.gaco.asset.internal.detectVersioningScheme
+import work.lclpnet.gaco.asset.internal.normalizeAssetPath
+import work.lclpnet.gaco.asset.internal.versionComparator
+import work.lclpnet.gaco.asset.internal.assetPathError
+import work.lclpnet.gaco.asset.internal.ownedFuture
+import work.lclpnet.gaco.asset.internal.repoPathError
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -305,7 +307,7 @@ class AssetService(
 
         val listing = withContext(Dispatchers.IO) {
             repo.getFile(path)?.use {
-                AssetRepo.REPO_YAML.decodeFromStream<AssetListing>(it)
+                RepoYaml.decodeFromStream<AssetListing>(it)
             }
         } ?: run {
             logger.warn("Asset repository {} declares version {} of listing {}, but has no {}", repo.id, version.id, assetPath, path)
@@ -426,40 +428,6 @@ class AssetService(
     }
 
     override fun toString(): String = "AssetService{repos=$repos}"
-}
-
-/**
- * Returns a comparator that orders asset versions in ascending order.
- * This supports different versioning schemes; the correct versioning scheme is computed beforehand.
- */
-fun versionComparator(versions: List<AssetVersion>, logger: Logger): Comparator<AssetVersion>? {
-    if (versions.isEmpty()) {
-        logger.debug("AssetService::pickAssetVersion no versions given")
-        return null
-    }
-
-    val versioningScheme = detectVersioningScheme(versions)
-        ?: throw IllegalStateException("Impossible state: Expected a versioning scheme for non empty version list")
-
-    logger.debug("AssetService::pickAssetVersion detected versioning scheme {}", versioningScheme)
-
-    return { x, y ->
-        versioningScheme.compareRaw(x.id, y.id)
-    }
-}
-
-fun detectVersioningScheme(versions: Iterable<AssetVersion>): VersioningScheme<out Any>? {
-    // ensure consistent versioning scheme
-    return versions.fold(null) { prev, version ->
-        val scheme = VersioningScheme.detect(version.id)
-            ?: throw IllegalStateException("Unsupported version format: ${version.id}")
-
-        if (prev == null || prev == scheme) {
-            scheme
-        } else {
-            throw IllegalStateException("Inconsistent version format: version ${version.id} implies format $scheme, but previous entries implied $prev")
-        }
-    }
 }
 
 private fun Exception.describe(): String = message ?: javaClass.simpleName

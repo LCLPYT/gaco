@@ -7,10 +7,10 @@ import work.lclpnet.gaco.asset.cache.RepoCache
 import work.lclpnet.gaco.asset.cache.RepoCacheEntry
 import work.lclpnet.gaco.asset.cache.RepoCacheStoreResult
 import work.lclpnet.gaco.asset.config.RepositoryAuth
-import work.lclpnet.gaco.asset.util.acquireOnIo
-import work.lclpnet.gaco.asset.util.encodeRepoPath
-import work.lclpnet.gaco.asset.util.releaseQuietly
-import work.lclpnet.gaco.asset.util.repoPathError
+import work.lclpnet.gaco.asset.internal.acquireOnIo
+import work.lclpnet.gaco.asset.internal.encodeRepoPath
+import work.lclpnet.gaco.asset.internal.releaseQuietly
+import work.lclpnet.gaco.asset.internal.repoPathError
 import java.io.IOException
 import java.io.InputStream
 import java.net.URI
@@ -27,12 +27,13 @@ import kotlin.time.toJavaDuration
 /**
  * A [RepoTransport] for `file:` and `http(s):` URIs.
  *
+ * @param cache Cache for `http(s):` responses, or `null` to disable caching. Ignored for `file:` roots.
  * @param auth Credentials sent with HTTP requests to the origin of [root].
  * @throws IllegalArgumentException If the uri scheme is not supported, or if [auth] is set for a plain `http:` root that is not a loopback address, or if the auth header is invalid.
  */
-class UriRepoTransport(
+class UriRepoTransport @JvmOverloads constructor(
     root: URI,
-    val logger: Logger,
+    private val logger: Logger,
     val cache: RepoCache? = null,
     auth: RepositoryAuth? = null,
 ) : RepoTransport {
@@ -76,7 +77,7 @@ class UriRepoTransport(
     private var closed = false
 
     /**
-     * @throws IllegalArgumentException If [path] is not a valid repository path, see [work.lclpnet.gaco.asset.util.repoPathError].
+     * @throws IllegalArgumentException If [path] is not a valid repository path, see [work.lclpnet.gaco.asset.internal.repoPathError].
      * @throws IllegalStateException If this transport is closed.
      */
     override suspend fun getFile(path: String): InputStream? {

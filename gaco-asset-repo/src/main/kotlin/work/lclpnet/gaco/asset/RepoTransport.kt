@@ -11,7 +11,7 @@ interface RepoTransport : AutoCloseable {
     /**
      * Open a file of the repository.
      *
-     * Callers must only pass paths that are valid according to [work.lclpnet.gaco.asset.util.repoPathError].
+     * Callers must only pass paths that are valid according to [work.lclpnet.gaco.asset.internal.repoPathError].
      * Implementations may still reject invalid paths with an [IllegalArgumentException].
      *
      * @param path A path relative to the repository root, e.g. `maps/spleef/arena/@1/map.json`.

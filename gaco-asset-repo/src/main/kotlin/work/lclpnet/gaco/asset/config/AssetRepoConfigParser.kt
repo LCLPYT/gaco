@@ -8,7 +8,7 @@ import org.apache.commons.text.lookup.StringLookupFactory
 import org.slf4j.Logger
 import work.lclpnet.gaco.asset.ListingExclusions
 import work.lclpnet.gaco.asset.ProvidedVersions
-import work.lclpnet.gaco.asset.normalizeAssetPath
+import work.lclpnet.gaco.asset.internal.normalizeAssetPath
 import java.io.IOException
 import java.nio.file.Path
 import kotlin.io.path.readText

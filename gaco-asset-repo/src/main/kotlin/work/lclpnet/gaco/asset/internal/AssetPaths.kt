@@ -1,7 +1,10 @@
-package work.lclpnet.gaco.asset.util
+package work.lclpnet.gaco.asset.internal
+
+/** Removes leading and trailing slashes from an asset path. */
+internal fun normalizeAssetPath(path: String): String = path.trim('/')
 
 /** File names that are reserved by the asset repository format and may not be used as asset path segments. */
-val RESERVED_ASSET_NAMES = setOf("asset.yml", "index.yml")
+internal val RESERVED_ASSET_NAMES = setOf("asset.yml", "index.yml")
 
 /**
  * Validates a path relative to the repository root, e.g. `maps/spleef/arena/@1/map.json`.
@@ -10,7 +13,7 @@ val RESERVED_ASSET_NAMES = setOf("asset.yml", "index.yml")
  *
  * @return A human-readable reason why the path is invalid, or `null` if it is valid.
  */
-fun repoPathError(path: String): String? {
+internal fun repoPathError(path: String): String? {
     if (path.isEmpty()) return "Path is empty"
 
     for (segment in path.split('/')) {
@@ -30,7 +33,7 @@ fun repoPathError(path: String): String? {
  *
  * @return A human-readable reason why the asset path is invalid, or `null` if it is valid.
  */
-fun assetPathError(path: String): String? {
+internal fun assetPathError(path: String): String? {
     repoPathError(path)?.let { return it }
 
     for (segment in path.split('/')) {
@@ -51,7 +54,7 @@ private const val UNRESERVED = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuv
  * Percent-encodes every segment of a repository path, so that it can be safely resolved against a URI.
  * Slashes are kept as segment separators.
  */
-fun encodeRepoPath(path: String): String = path.split('/').joinToString("/") { segment ->
+internal fun encodeRepoPath(path: String): String = path.split('/').joinToString("/") { segment ->
     buildString {
         for (byte in segment.toByteArray(Charsets.UTF_8)) {
             val char = (byte.toInt() and 0xff).toChar()

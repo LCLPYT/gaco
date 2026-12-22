@@ -1,6 +1,5 @@
 package work.lclpnet.gaco.asset
 
-import work.lclpnet.gaco.asset.model.resolved.ResolvedListing
 import java.io.InputStream
 
 /**

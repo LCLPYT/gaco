@@ -1,4 +1,4 @@
-package work.lclpnet.gaco.asset.util
+package work.lclpnet.gaco.asset.internal
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch

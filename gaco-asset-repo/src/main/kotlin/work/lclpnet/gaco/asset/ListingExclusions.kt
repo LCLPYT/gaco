@@ -1,5 +1,7 @@
 package work.lclpnet.gaco.asset
 
+import work.lclpnet.gaco.asset.internal.normalizeAssetPath
+
 /**
  * Glob patterns of asset paths that are hidden from merged listings.
  *
@@ -27,8 +29,7 @@ class ListingExclusions(patterns: Collection<String>) {
         val NONE = ListingExclusions(listOf())
 
         /** @throws IllegalArgumentException If the pattern is empty. */
-        @JvmStatic
-        fun compile(pattern: String): Regex {
+        internal fun compile(pattern: String): Regex {
             val segments = normalizeAssetPath(pattern).split('/')
 
             require(segments.any { it.isNotEmpty() }) { "Empty exclusion pattern" }

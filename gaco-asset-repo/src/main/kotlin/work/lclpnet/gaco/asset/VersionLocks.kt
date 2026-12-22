@@ -1,6 +1,7 @@
 package work.lclpnet.gaco.asset
 
 import work.lclpnet.gaco.asset.config.AssetLock
+import work.lclpnet.gaco.asset.internal.normalizeAssetPath
 
 /**
  * Pins assets to exact versions.
@@ -51,6 +52,3 @@ class VersionLocks(locks: Collection<AssetLock>) {
         val NONE = VersionLocks(listOf())
     }
 }
-
-/** Removes leading and trailing slashes from an asset path. */
-fun normalizeAssetPath(path: String): String = path.trim('/')
