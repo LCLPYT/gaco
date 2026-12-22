@@ -1,4 +1,4 @@
-package work.lclpnet.gaco.assetv2.resolved
+package work.lclpnet.gaco.assetv2.model.resolved
 
 import work.lclpnet.gaco.assetv2.AssetRepo
 import work.lclpnet.gaco.assetv2.model.AssetVersion

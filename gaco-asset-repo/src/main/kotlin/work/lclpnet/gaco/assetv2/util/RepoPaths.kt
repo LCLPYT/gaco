@@ -1,4 +1,4 @@
-package work.lclpnet.gaco.assetv2
+package work.lclpnet.gaco.assetv2.util
 
 /** File names that are reserved by the asset repository format and may not be used as asset path segments. */
 val RESERVED_ASSET_NAMES = setOf("asset.yml", "index.yml")

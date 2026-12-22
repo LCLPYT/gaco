@@ -8,9 +8,9 @@ import org.junit.jupiter.api.Test
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 import work.lclpnet.gaco.assetv2.config.AssetLock
-import work.lclpnet.gaco.assetv2.resolved.ListingItem
-import work.lclpnet.gaco.assetv2.resolved.ResolvedListing
-import work.lclpnet.gaco.assetv2.resolved.ResolvedListingItem
+import work.lclpnet.gaco.assetv2.model.resolved.ListingItem
+import work.lclpnet.gaco.assetv2.model.resolved.ResolvedListing
+import work.lclpnet.gaco.assetv2.model.resolved.ResolvedListingItem
 import java.io.IOException
 import java.io.InputStream
 import java.nio.file.Path

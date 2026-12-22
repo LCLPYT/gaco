@@ -1,4 +1,4 @@
-package work.lclpnet.gaco.assetv2
+package work.lclpnet.gaco.assetv2.util
 
 import net.fabricmc.loader.api.SemanticVersion
 import net.fabricmc.loader.api.Version

@@ -1,4 +1,4 @@
-package work.lclpnet.gaco.assetv2.resolved
+package work.lclpnet.gaco.assetv2.model.resolved
 
 /**
  * A format-agnostic listing item.

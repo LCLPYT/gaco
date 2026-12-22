@@ -7,10 +7,15 @@ import work.lclpnet.gaco.assetv2.model.Asset
 import work.lclpnet.gaco.assetv2.model.AssetListing
 import work.lclpnet.gaco.assetv2.model.AssetVersion
 import work.lclpnet.gaco.assetv2.model.toListingItem
-import work.lclpnet.gaco.assetv2.resolved.ResolvedAsset
-import work.lclpnet.gaco.assetv2.resolved.ResolvedListing
-import work.lclpnet.gaco.assetv2.resolved.ResolvedListingItem
+import work.lclpnet.gaco.assetv2.model.resolved.ResolvedAsset
+import work.lclpnet.gaco.assetv2.model.resolved.ResolvedListing
+import work.lclpnet.gaco.assetv2.model.resolved.ResolvedListingItem
+import work.lclpnet.gaco.assetv2.util.VersioningScheme
+import work.lclpnet.gaco.assetv2.util.assetPathError
+import work.lclpnet.gaco.assetv2.util.ownedFuture
+import work.lclpnet.gaco.assetv2.util.repoPathError
 import java.io.InputStream
+import java.util.concurrent.CompletableFuture
 
 /**
  * Fetches assets given repositories.
@@ -25,6 +30,9 @@ class AssetService(
     /** Assets hidden from [getListing]. They can still be fetched directly. */
     val exclusions: ListingExclusions = ListingExclusions.NONE,
 ) : AutoCloseable {
+
+    private val javaScopeDelegate = lazy { CoroutineScope(SupervisorJob() + Dispatchers.IO) }
+    private val javaScope by javaScopeDelegate
 
     /**
      * Open an input stream to a file of an asset.
@@ -131,9 +139,34 @@ class AssetService(
     }
 
     /**
-     * Close all repositories. Streams previously returned by [get] stay valid and are still owned by their callers.
+     * Java-friendly variant of [get].
+     * On success, the caller owns the stream and must close it.
+     * Cancelling the returned future cancels the fetch.
+     * If the fetch succeeded nevertheless, the stream is closed.
+     */
+    fun getAsync(asset: String, file: String): CompletableFuture<AssetFetchResult> =
+        javaScope.ownedFuture(onDropped = { (it as? AssetFetchResult.Success)?.data?.close() }) {
+            get(asset, file)
+        }
+
+    /**
+     * Java-friendly variant of [getListing].
+     * Cancelling the returned future cancels the request.
+     */
+    fun getListingAsync(assetPath: String): CompletableFuture<AssetListingResult> =
+        javaScope.ownedFuture {
+            getListing(assetPath)
+        }
+
+    /**
+     * Cancel pending requests of [getAsync] and [getListingAsync] and close all repositories.
+     * Streams previously returned by [get] stay valid and are still owned by their callers.
      */
     override fun close() {
+        if (javaScopeDelegate.isInitialized()) {
+            javaScope.cancel()
+        }
+
         var error: Exception? = null
 
         for (repo in repos) {

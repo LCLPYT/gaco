@@ -1,12 +1,6 @@
-package work.lclpnet.gaco.assetv2.model
+package work.lclpnet.gaco.assetv2.util
 
 import com.charleskorn.kaml.*
-import work.lclpnet.gaco.assetv2.resolved.ListingItem
-
-internal fun AssetListingItem.toListingItem(): ListingItem = ListingItem(
-    asset = asset,
-    properties = properties.mapValues { (_, node) -> node.toKotlin() },
-)
 
 /**
  * Converts a [YamlNode] into plain Kotlin types.

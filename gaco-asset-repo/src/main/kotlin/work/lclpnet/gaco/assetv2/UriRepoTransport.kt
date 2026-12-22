@@ -7,6 +7,10 @@ import work.lclpnet.gaco.assetv2.cache.RepoCache
 import work.lclpnet.gaco.assetv2.cache.RepoCacheEntry
 import work.lclpnet.gaco.assetv2.cache.RepoCacheStoreResult
 import work.lclpnet.gaco.assetv2.config.RepositoryAuth
+import work.lclpnet.gaco.assetv2.util.acquireOnIo
+import work.lclpnet.gaco.assetv2.util.encodeRepoPath
+import work.lclpnet.gaco.assetv2.util.releaseQuietly
+import work.lclpnet.gaco.assetv2.util.repoPathError
 import java.io.IOException
 import java.io.InputStream
 import java.net.URI
@@ -72,7 +76,7 @@ class UriRepoTransport(
     private var closed = false
 
     /**
-     * @throws IllegalArgumentException If [path] is not a valid repository path, see [repoPathError].
+     * @throws IllegalArgumentException If [path] is not a valid repository path, see [work.lclpnet.gaco.assetv2.util.repoPathError].
      * @throws IllegalStateException If this transport is closed.
      */
     override suspend fun getFile(path: String): InputStream? {
@@ -82,7 +86,7 @@ class UriRepoTransport(
             check(!closed) { "$this is closed" }
         }
 
-        repoPathError(path)?.let { 
+        repoPathError(path)?.let {
           throw IllegalArgumentException(it) 
         }
 

@@ -5,6 +5,7 @@ import work.lclpnet.gaco.assetv2.AssetServiceFactory
 import work.lclpnet.gaco.assetv2.config.AssetRepoConfigParser
 import work.lclpnet.gaco.assetv2.config.ConfigLoadResult
 
+// run from the project root: ./gradlew gaco-asset-repo:runJavaExample
 fun main() {
     val logger = LoggerFactory.getLogger("example")
 
@@ -28,17 +29,20 @@ fun main() {
         ),
     )
 
-    println(assetService)
+    // make sure to close the assetService when done
+    assetService.use {
+        println(assetService)
 
-    runBlocking {
-        val data = when (val res = assetService.get("foo/bar", "test.txt")) {
-            is AssetFetchResult.Success -> res.data.use {
-                it.readAllBytes().decodeToString()
+        runBlocking {
+            val data = when (val res = assetService.get("foo/bar", "test.txt")) {
+                is AssetFetchResult.Success -> res.data.use {
+                    it.readAllBytes().decodeToString()
+                }
+
+                else -> error("Unexpected asset get error: $res")
             }
 
-            else -> error("Unexpected asset get error: $res")
+            print(data)
         }
-
-        print(data)
     }
 }
