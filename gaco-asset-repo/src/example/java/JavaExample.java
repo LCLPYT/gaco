@@ -1,15 +1,11 @@
-import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.util.Map;
-
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import work.lclpnet.gaco.assetv2.AssetFetchResult;
-import work.lclpnet.gaco.assetv2.AssetService;
-import work.lclpnet.gaco.assetv2.AssetServiceFactory;
-import work.lclpnet.gaco.assetv2.config.AssetRepoConfig;
-import work.lclpnet.gaco.assetv2.config.AssetRepoConfigParser;
-import work.lclpnet.gaco.assetv2.config.ConfigLoadResult;
+import work.lclpnet.gaco.asset.AssetFetchResult;
+import work.lclpnet.gaco.asset.AssetService;
+import work.lclpnet.gaco.asset.AssetServiceFactory;
+import work.lclpnet.gaco.asset.config.AssetRepoConfig;
+import work.lclpnet.gaco.asset.config.AssetRepoConfigParser;
+import work.lclpnet.gaco.asset.config.ConfigLoadResult;
 
 // run from the project root: ./gradlew gaco-asset-repo:runJavaExample
 void main() throws IOException {
