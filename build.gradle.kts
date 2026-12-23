@@ -40,14 +40,36 @@ subprojects {
 allprojects {
     group = property("maven_group") as String
 
+    // projects can opt out of being a minecraft (loom) project by setting extra["isMc"] = false in their init.gradle.kts
+    extra["isMc"] = true
+
+    val initFile = file("init.gradle.kts")
+
+    if (initFile.exists()) {
+        apply(from = initFile)
+    }
+
     apply(plugin = catalog.plugins.java.get().pluginId)
     apply(plugin = catalog.plugins.maven.publish.get().pluginId)
-    apply(plugin = catalog.plugins.fabric.loom.get().pluginId)
     apply(plugin = catalog.plugins.lombok.get().pluginId)
 
+    if (isMc) {
+        apply(plugin = catalog.plugins.fabric.loom.get().pluginId)
+    }
+
     repositories {
+        mavenCentral()
+
         maven {
             url = uri("https://repo.lclpnet.work/releases")
+        }
+
+        if (!isMc) {
+            // loom adds the fabric maven automatically, non-mc projects might still need it, e.g. for fabric-loader
+            maven {
+                name = "Fabric"
+                url = uri("https://maven.fabricmc.net/")
+            }
         }
 
         exclusiveContent {
@@ -64,22 +86,34 @@ allprojects {
     }
 
     dependencies {
-        minecraft(catalog.minecraft)
-        implementation(catalog.fabric.loader)
-        implementation(catalog.fabric.api)
-
         compileOnly(catalog.jetbrains.annotations)
 
         testImplementation(catalog.junit.jupiter.api)
         testRuntimeOnly(catalog.junit.jupiter.engine)
         testImplementation(catalog.mockito.core)
         testImplementation(catalog.junit.jupiter.params)
-        testImplementation(catalog.fabric.loader.junit)
+    }
+
+    if (isMc) {
+        dependencies {
+            "minecraft"(catalog.minecraft)
+            "implementation"(catalog.fabric.loader)
+            "implementation"(catalog.fabric.api)
+
+            "testImplementation"(catalog.fabric.loader.junit)
+        }
+    } else {
+        dependencies {
+            "testRuntimeOnly"(catalog.junit.platform.launcher)
+        }
     }
 
     tasks.named<Test>("test") {
         useJUnitPlatform()
-        systemProperty("fabric.side", "server")
+
+        if (isMc) {
+            systemProperty("fabric.side", "server")
+        }
     }
 
     java {
@@ -111,6 +145,10 @@ allprojects {
 
 subprojects {
     version = getSubprojectVersion(project)
+
+    if (!isMc) {
+        configureNonLoomProject(project)
+    }
 
     publishing {
         publications {
@@ -176,11 +214,6 @@ loom {
 
 configureSubstitutions(tasks.processResources, substitutions(project))
 configureSubstitutions(tasks.named<ProcessResources>("processTestmodResources"), substitutions(project))
-
-// main jar must be built after all the subprojects
-tasks.jar {
-    subprojects.forEach { dependsOn("${it.path}:jar") }
-}
 
 dependencies {
     subprojects.forEach { api(project(it.path)) }
@@ -248,6 +281,22 @@ fun configureSubstitutions(task: TaskProvider<ProcessResources>, substitutions: 
             expand(substitutions)
         }
     }
+}
+
+val Project.isMc: Boolean
+    get() = extra["isMc"] as Boolean
+
+/**
+ * Non-loom subprojects need to have a "namedElements" configuration that provides the project artifacts.
+ * Loom projects depending on them will resolve this configuration.
+ */
+fun configureNonLoomProject(project: Project) {
+    val namedElements = project.configurations.create("namedElements") {
+        isCanBeConsumed = true
+        isCanBeResolved = false
+    }
+
+    project.artifacts.add(namedElements.name, project.tasks.named("jar"))
 }
 
 fun Project.declaredModules(key: String): List<String> {
@@ -341,6 +390,10 @@ fun getSubprojectVersion(project: Project): String {
 
     val local = System.getProperty("build.local") == "true"
     val suffix = if (local) "+local" else ""
+
+    if (!project.isMc) {
+        return version + suffix
+    }
 
     val snapshotSuffix = "-SNAPSHOT"
     val mcVersion = libs.versions.minecraft.get()

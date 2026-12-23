@@ -24,8 +24,13 @@ dependencies {
     implementation(libs.kotaml.core)
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.commons.text)
+    implementation(libs.slf4j.api)
     testImplementation(libs.kotlinx.coroutines.test)
-    testRuntimeOnly(libs.fabric.language.kotlin)
+
+    // the version api of fabric-loader is used; it is provided at runtime in a fabric environment
+    compileOnly(libs.fabric.loader)
+    testImplementation(libs.fabric.loader)
+    "exampleRuntimeOnly"(libs.fabric.loader)
 }
 
 publishing {
