@@ -52,48 +52,26 @@ public class AssetService(
 
         logger.debug("AssetService::get {} {}", asset, file)
 
-        val assetPath = normalizeAssetPath(asset)
-
-        (assetPathError(assetPath) ?: repoPathError(file))?.let { reason ->
-            logger.debug("AssetService::get invalid path: {}", reason)
+        repoPathError(file)?.let { reason ->
+            logger.debug("AssetService::get invalid file path: {}", reason)
             return AssetFetchResult.InvalidPath(reason)
         }
 
-        val candidates = when (val res = resolveAsset(assetPath)) {
+        val candidates = when (val res = resolveCandidates(asset)) {
             is CandidatesResult.Success -> res.candidates
-            is CandidatesResult.Failure -> return when (res.kind) {
-                FailureKind.ASSET_NOT_FOUND -> AssetFetchResult.AssetNotFound
-                FailureKind.NO_COMPATIBLE_VERSION -> AssetFetchResult.NoCompatibleVersionFound(res.problems)
-                FailureKind.LOCKED_VERSION_UNAVAILABLE -> AssetFetchResult.LockedVersionUnavailable(res.problems)
-                FailureKind.REPO_UNAVAILABLE -> AssetFetchResult.RepoUnavailable(res.problems)
-            }
+            is CandidatesResult.InvalidPath -> return AssetFetchResult.InvalidPath(res.reason)
+            is CandidatesResult.Failure -> return res.kind.toFetchResult(res.problems)
         }
-
-        logger.debug("AssetService::get resolved asset {}", candidates.first())
 
         val problems = mutableListOf<RepoProblem>()
 
         // the resolved version has identical content in every repository that provides it (assumption by spec).
         // if a repository fails, the file can be fetched from the next one.
         for (resolved in candidates) {
-            val path = resolved.filePath(file)
-
-            val data = try {
-                resolved.repo.getFile(path)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                logger.error("Asset repository {} failed to fetch {}", resolved.repo.id, path, e)
-                problems += RepoProblem(resolved.repo.id, "Failed to fetch $path: ${e.describe()}")
-                continue
-            } ?: run {
-                logger.debug("AssetService::get file {} not found for asset {}", file, resolved)
-                return AssetFetchResult.FileNotFound
+            when (val res = fetchFile(resolved.repo, resolved.toDescriptor(), file)) {
+                is AssetFetchResult.RepoUnavailable -> problems += res.problems
+                else -> return res
             }
-
-            logger.debug("AssetService::get successfully fetched {} from repo {}", path, resolved.repo)
-
-            return AssetFetchResult.Success(data = data, asset = resolved.toDescriptor())
         }
 
         return AssetFetchResult.RepoUnavailable(problems)
@@ -113,35 +91,22 @@ public class AssetService(
 
         logger.debug("AssetService::get {} {}", asset, file)
 
-        val assetPath = normalizeAssetPath(asset.path)
+        val normalized = asset.copy(path = normalizeAssetPath(asset.path))
 
-        (assetPathError(assetPath) ?: versionError(asset.version) ?: repoPathError(file))?.let { reason ->
+        (assetPathError(normalized.path) ?: versionError(normalized.version) ?: repoPathError(file))?.let { reason ->
             logger.debug("AssetService::get invalid path: {}", reason)
             return AssetFetchResult.InvalidPath(reason)
         }
 
-        val repo = repos.firstOrNull { it.id == asset.repoId } ?: run {
-            logger.debug("AssetService::get unknown repository {}", asset.repoId)
-            return AssetFetchResult.RepoNotFound(asset.repoId)
+        val repo = repos.firstOrNull { it.id == normalized.repoId } ?: run {
+            logger.debug("AssetService::get unknown repository {}", normalized.repoId)
+            return AssetFetchResult.RepoNotFound(normalized.repoId)
         }
 
-        val path = ResolvedAsset.buildFilePath(assetPath, asset.version, file)
-
-        val data = try {
-            repo.getFile(path)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            logger.error("Asset repository {} failed to fetch {}", repo.id, path, e)
-            return AssetFetchResult.RepoUnavailable(listOf(RepoProblem(repo.id, "Failed to fetch $path: ${e.describe()}")))
-        } ?: run {
-            logger.debug("AssetService::get file {} not found for asset {}", file, asset)
-            return explainMissingFile(repo, assetPath, asset.version)
+        return when (val res = fetchFile(repo, normalized, file)) {
+            AssetFetchResult.FileNotFound -> explainMissingFile(repo, normalized)
+            else -> res
         }
-
-        logger.debug("AssetService::get successfully fetched {} from repo {}", path, repo)
-
-        return AssetFetchResult.Success(data = data, asset = asset.copy(path = assetPath))
     }
 
     /**
@@ -155,21 +120,10 @@ public class AssetService(
 
         logger.debug("AssetService::resolve {}", asset)
 
-        val assetPath = normalizeAssetPath(asset)
-
-        assetPathError(assetPath)?.let { reason ->
-            logger.debug("AssetService::resolve invalid path: {}", reason)
-            return AssetResolveResult.InvalidPath(reason)
-        }
-
-        return when (val res = resolveAsset(assetPath)) {
+        return when (val res = resolveCandidates(asset)) {
             is CandidatesResult.Success -> AssetResolveResult.Success(res.candidates.first().toDescriptor())
-            is CandidatesResult.Failure -> when (res.kind) {
-                FailureKind.ASSET_NOT_FOUND -> AssetResolveResult.AssetNotFound
-                FailureKind.NO_COMPATIBLE_VERSION -> AssetResolveResult.NoCompatibleVersionFound(res.problems)
-                FailureKind.LOCKED_VERSION_UNAVAILABLE -> AssetResolveResult.LockedVersionUnavailable(res.problems)
-                FailureKind.REPO_UNAVAILABLE -> AssetResolveResult.RepoUnavailable(res.problems)
-            }
+            is CandidatesResult.InvalidPath -> AssetResolveResult.InvalidPath(res.reason)
+            is CandidatesResult.Failure -> res.kind.toResolveResult(res.problems)
         }
     }
 
@@ -208,12 +162,7 @@ public class AssetService(
         val problems = results.mapNotNull { it.problem }
 
         if (repoListings.isEmpty()) {
-            return when (failureKind(results)) {
-                FailureKind.ASSET_NOT_FOUND -> AssetListingResult.AssetNotFound
-                FailureKind.NO_COMPATIBLE_VERSION -> AssetListingResult.NoCompatibleVersionFound(problems)
-                FailureKind.LOCKED_VERSION_UNAVAILABLE -> AssetListingResult.LockedVersionUnavailable(problems)
-                FailureKind.REPO_UNAVAILABLE -> AssetListingResult.RepoUnavailable(problems)
-            }
+            return failureKind(results).toListingResult(problems)
         }
 
         // now merge list among repos, with dedup
@@ -249,12 +198,8 @@ public class AssetService(
      * If the service is closed while the fetch is pending, the future is cancelled.
      * @throws IllegalStateException If this service is closed.
      */
-    public fun getAsync(asset: String, file: String): CompletableFuture<AssetFetchResult> {
-        checkOpen()
-
-        return javaScope.ownedFuture(onDropped = { (it as? AssetFetchResult.Success)?.data?.close() }) {
-            get(asset, file)
-        }
+    public fun getAsync(asset: String, file: String): CompletableFuture<AssetFetchResult> = fetchAsync {
+        get(asset, file)
     }
 
     /**
@@ -265,12 +210,8 @@ public class AssetService(
      * If the service is closed while the fetch is pending, the future is cancelled.
      * @throws IllegalStateException If this service is closed.
      */
-    public fun getAsync(asset: AssetDescriptor, file: String): CompletableFuture<AssetFetchResult> {
-        checkOpen()
-
-        return javaScope.ownedFuture(onDropped = { (it as? AssetFetchResult.Success)?.data?.close() }) {
-            get(asset, file)
-        }
+    public fun getAsync(asset: AssetDescriptor, file: String): CompletableFuture<AssetFetchResult> = fetchAsync {
+        get(asset, file)
     }
 
     /**
@@ -331,21 +272,72 @@ public class AssetService(
         check(!closed.get()) { "$this is closed" }
     }
 
-    private suspend fun explainMissingFile(repo: AssetRepo, assetPath: String, version: String): AssetFetchResult {
-        val manifest = try {
-            repo.getManifest(assetPath)
+    /** Runs a fetch for the Java API. A stream that can't be delivered, because the future was cancelled, is closed. */
+    private fun fetchAsync(block: suspend () -> AssetFetchResult): CompletableFuture<AssetFetchResult> {
+        checkOpen()
+
+        return javaScope.ownedFuture(onDropped = { (it as? AssetFetchResult.Success)?.data?.close() }) {
+            block()
+        }
+    }
+
+    /**
+     * Fetch [file] of the asset version [asset] from [repo].
+     * @return [AssetFetchResult.Success], [AssetFetchResult.FileNotFound] or [AssetFetchResult.RepoUnavailable].
+     */
+    private suspend fun fetchFile(repo: AssetRepo, asset: AssetDescriptor, file: String): AssetFetchResult {
+        val path = ResolvedAsset.buildFilePath(asset.path, asset.version, file)
+
+        val data = try {
+            repo.getFile(path)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            logger.warn("Asset repository {} failed to provide the manifest of asset {}", repo.id, assetPath, e)
+            logger.error("Asset repository {} failed to fetch {}", repo.id, path, e)
+            return AssetFetchResult.RepoUnavailable(listOf(RepoProblem(repo.id, "Failed to fetch $path: ${e.describe()}")))
+        } ?: run {
+            logger.debug("AssetService::fetchFile file {} not found for asset {}", file, asset)
+            return AssetFetchResult.FileNotFound
+        }
+
+        logger.debug("AssetService::fetchFile successfully fetched {} from repo {}", path, repo)
+
+        return AssetFetchResult.Success(data = data, asset = asset)
+    }
+
+    private suspend fun explainMissingFile(repo: AssetRepo, asset: AssetDescriptor): AssetFetchResult {
+        val manifest = try {
+            repo.getManifest(asset.path)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            logger.warn("Asset repository {} failed to provide the manifest of asset {}", repo.id, asset.path, e)
             return AssetFetchResult.FileNotFound
         } ?: return AssetFetchResult.AssetNotFound
 
-        if (manifest.versions.none { isSameVersion(it.id, version) }) {
+        if (manifest.versions.none { isSameVersion(it.id, asset.version) }) {
             return AssetFetchResult.VersionNotFound
         }
 
         return AssetFetchResult.FileNotFound
+    }
+
+    /** Normalize and validate the asset path, then resolve the asset version among all repositories. */
+    private suspend fun resolveCandidates(asset: String): CandidatesResult {
+        val path = normalizeAssetPath(asset)
+
+        assetPathError(path)?.let { reason ->
+            logger.debug("AssetService::resolveCandidates invalid path: {}", reason)
+            return CandidatesResult.InvalidPath(reason)
+        }
+
+        val res = resolveAsset(path)
+
+        if (res is CandidatesResult.Success) {
+            logger.debug("AssetService::resolveCandidates resolved asset {}", res.candidates.first())
+        }
+
+        return res
     }
 
     private suspend fun resolveAsset(path: String): CandidatesResult {
@@ -559,6 +551,27 @@ private enum class FailureKind {
     REPO_UNAVAILABLE,
 }
 
+private fun FailureKind.toFetchResult(problems: List<RepoProblem>): AssetFetchResult = when (this) {
+    FailureKind.ASSET_NOT_FOUND -> AssetFetchResult.AssetNotFound
+    FailureKind.NO_COMPATIBLE_VERSION -> AssetFetchResult.NoCompatibleVersionFound(problems)
+    FailureKind.LOCKED_VERSION_UNAVAILABLE -> AssetFetchResult.LockedVersionUnavailable(problems)
+    FailureKind.REPO_UNAVAILABLE -> AssetFetchResult.RepoUnavailable(problems)
+}
+
+private fun FailureKind.toResolveResult(problems: List<RepoProblem>): AssetResolveResult = when (this) {
+    FailureKind.ASSET_NOT_FOUND -> AssetResolveResult.AssetNotFound
+    FailureKind.NO_COMPATIBLE_VERSION -> AssetResolveResult.NoCompatibleVersionFound(problems)
+    FailureKind.LOCKED_VERSION_UNAVAILABLE -> AssetResolveResult.LockedVersionUnavailable(problems)
+    FailureKind.REPO_UNAVAILABLE -> AssetResolveResult.RepoUnavailable(problems)
+}
+
+private fun FailureKind.toListingResult(problems: List<RepoProblem>): AssetListingResult = when (this) {
+    FailureKind.ASSET_NOT_FOUND -> AssetListingResult.AssetNotFound
+    FailureKind.NO_COMPATIBLE_VERSION -> AssetListingResult.NoCompatibleVersionFound(problems)
+    FailureKind.LOCKED_VERSION_UNAVAILABLE -> AssetListingResult.LockedVersionUnavailable(problems)
+    FailureKind.REPO_UNAVAILABLE -> AssetListingResult.RepoUnavailable(problems)
+}
+
 /**
  * The most relevant failure among the results of all repositories.
  */
@@ -581,6 +594,7 @@ private sealed interface CandidatesResult {
     /** @param candidates Repositories providing the resolved version, in priority order. */
     data class Success(val candidates: List<ResolvedAsset>) : CandidatesResult
     data class Failure(val kind: FailureKind, val problems: List<RepoProblem>) : CandidatesResult
+    data class InvalidPath(val reason: String) : CandidatesResult
 }
 
 private fun ResolvedAsset.toDescriptor() = AssetDescriptor(path = path, version = version.id, repoId = repo.id)
