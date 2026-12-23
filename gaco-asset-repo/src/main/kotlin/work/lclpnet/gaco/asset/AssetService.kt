@@ -16,6 +16,7 @@ import work.lclpnet.gaco.asset.internal.versionComparator
 import work.lclpnet.gaco.asset.internal.assetPathError
 import work.lclpnet.gaco.asset.internal.ownedFuture
 import work.lclpnet.gaco.asset.internal.repoPathError
+import work.lclpnet.gaco.asset.internal.versionError
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -39,6 +40,7 @@ public class AssetService(
 
     /**
      * Open an input stream to a file of an asset.
+     * Resolves the asset version first, see [resolve].
      * @param asset The asset path, without the asset version and without the target file.
      * @param file The file to open within the resolved asset.
      * @return An input stream with the assets file content or an error result if no asset could be found.
@@ -58,8 +60,8 @@ public class AssetService(
         }
 
         val candidates = when (val res = resolveAsset(assetPath)) {
-            is AssetResolveResult.Success -> res.candidates
-            is AssetResolveResult.Failure -> return when (res.kind) {
+            is CandidatesResult.Success -> res.candidates
+            is CandidatesResult.Failure -> return when (res.kind) {
                 FailureKind.ASSET_NOT_FOUND -> AssetFetchResult.AssetNotFound
                 FailureKind.NO_COMPATIBLE_VERSION -> AssetFetchResult.NoCompatibleVersionFound(res.problems)
                 FailureKind.LOCKED_VERSION_UNAVAILABLE -> AssetFetchResult.LockedVersionUnavailable(res.problems)
@@ -91,14 +93,84 @@ public class AssetService(
 
             logger.debug("AssetService::get successfully fetched {} from repo {}", path, resolved.repo)
 
-            return AssetFetchResult.Success(
-                data = data,
-                version = resolved.version.id,
-                repoId = resolved.repo.id,
-            )
+            return AssetFetchResult.Success(data = data, asset = resolved.toDescriptor())
         }
 
         return AssetFetchResult.RepoUnavailable(problems)
+    }
+
+    /**
+     * Open an input stream to a file of an exact asset version in a specific repository.
+     *
+     * @param asset The asset version and the repository to fetch from.
+     * @param file The file to open within the asset version.
+     * @return An input stream with the file content or an error result.
+     * On success, the caller owns the stream and must close it.
+     * @throws IllegalStateException If this service is closed.
+     */
+    public suspend fun get(asset: AssetDescriptor, file: String): AssetFetchResult {
+        checkOpen()
+
+        logger.debug("AssetService::get {} {}", asset, file)
+
+        val assetPath = normalizeAssetPath(asset.path)
+
+        (assetPathError(assetPath) ?: versionError(asset.version) ?: repoPathError(file))?.let { reason ->
+            logger.debug("AssetService::get invalid path: {}", reason)
+            return AssetFetchResult.InvalidPath(reason)
+        }
+
+        val repo = repos.firstOrNull { it.id == asset.repoId } ?: run {
+            logger.debug("AssetService::get unknown repository {}", asset.repoId)
+            return AssetFetchResult.RepoNotFound(asset.repoId)
+        }
+
+        val path = ResolvedAsset.buildFilePath(assetPath, asset.version, file)
+
+        val data = try {
+            repo.getFile(path)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            logger.error("Asset repository {} failed to fetch {}", repo.id, path, e)
+            return AssetFetchResult.RepoUnavailable(listOf(RepoProblem(repo.id, "Failed to fetch $path: ${e.describe()}")))
+        } ?: run {
+            logger.debug("AssetService::get file {} not found for asset {}", file, asset)
+            return explainMissingFile(repo, assetPath, asset.version)
+        }
+
+        logger.debug("AssetService::get successfully fetched {} from repo {}", path, repo)
+
+        return AssetFetchResult.Success(data = data, asset = asset.copy(path = assetPath))
+    }
+
+    /**
+     * Resolve the version of an asset to use, without fetching any of its files.
+     * @param asset The asset path, without the asset version.
+     * @return The resolved asset version or an error result.
+     * @throws IllegalStateException If this service is closed.
+     */
+    public suspend fun resolve(asset: String): AssetResolveResult {
+        checkOpen()
+
+        logger.debug("AssetService::resolve {}", asset)
+
+        val assetPath = normalizeAssetPath(asset)
+
+        assetPathError(assetPath)?.let { reason ->
+            logger.debug("AssetService::resolve invalid path: {}", reason)
+            return AssetResolveResult.InvalidPath(reason)
+        }
+
+        return when (val res = resolveAsset(assetPath)) {
+            is CandidatesResult.Success -> AssetResolveResult.Success(res.candidates.first().toDescriptor())
+            is CandidatesResult.Failure -> when (res.kind) {
+                FailureKind.ASSET_NOT_FOUND -> AssetResolveResult.AssetNotFound
+                FailureKind.NO_COMPATIBLE_VERSION -> AssetResolveResult.NoCompatibleVersionFound(res.problems)
+                FailureKind.LOCKED_VERSION_UNAVAILABLE -> AssetResolveResult.LockedVersionUnavailable(res.problems)
+                FailureKind.REPO_UNAVAILABLE -> AssetResolveResult.RepoUnavailable(res.problems)
+            }
+        }
     }
 
     /**
@@ -186,6 +258,36 @@ public class AssetService(
     }
 
     /**
+     * Java-friendly variant of [get] with an [AssetDescriptor].
+     * On success, the caller owns the stream and must close it.
+     * Cancelling the returned future cancels the fetch.
+     * If the fetch succeeded nevertheless, the stream is closed.
+     * If the service is closed while the fetch is pending, the future is cancelled.
+     * @throws IllegalStateException If this service is closed.
+     */
+    public fun getAsync(asset: AssetDescriptor, file: String): CompletableFuture<AssetFetchResult> {
+        checkOpen()
+
+        return javaScope.ownedFuture(onDropped = { (it as? AssetFetchResult.Success)?.data?.close() }) {
+            get(asset, file)
+        }
+    }
+
+    /**
+     * Java-friendly variant of [resolve].
+     * Cancelling the returned future cancels the request.
+     * If the service is closed while the request is pending, the future is cancelled.
+     * @throws IllegalStateException If this service is closed.
+     */
+    public fun resolveAsync(asset: String): CompletableFuture<AssetResolveResult> {
+        checkOpen()
+
+        return javaScope.ownedFuture {
+            resolve(asset)
+        }
+    }
+
+    /**
      * Java-friendly variant of [getListing].
      * Cancelling the returned future cancels the request.
      * If the service is closed while the request is pending, the future is cancelled.
@@ -229,7 +331,24 @@ public class AssetService(
         check(!closed.get()) { "$this is closed" }
     }
 
-    private suspend fun resolveAsset(path: String): AssetResolveResult {
+    private suspend fun explainMissingFile(repo: AssetRepo, assetPath: String, version: String): AssetFetchResult {
+        val manifest = try {
+            repo.getManifest(assetPath)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            logger.warn("Asset repository {} failed to provide the manifest of asset {}", repo.id, assetPath, e)
+            return AssetFetchResult.FileNotFound
+        } ?: return AssetFetchResult.AssetNotFound
+
+        if (manifest.versions.none { isSameVersion(it.id, version) }) {
+            return AssetFetchResult.VersionNotFound
+        }
+
+        return AssetFetchResult.FileNotFound
+    }
+
+    private suspend fun resolveAsset(path: String): CandidatesResult {
         logger.debug("AssetService::resolveAsset {}", path)
 
         // for each repo, fetch the latest compatible asset in parallel
@@ -246,7 +365,7 @@ public class AssetService(
         val resolvedAssets = assetResults.filterIsInstance<RepoResult.Success<ResolvedAsset>>().map { it.value }
 
         if (resolvedAssets.isEmpty()) {
-            return AssetResolveResult.Failure(failureKind(assetResults), assetResults.mapNotNull { it.problem })
+            return CandidatesResult.Failure(failureKind(assetResults), assetResults.mapNotNull { it.problem })
         }
 
         // repositories should use the same versioning scheme for an asset. If they don't, the first repo's scheme wins
@@ -275,7 +394,7 @@ public class AssetService(
             it !== latestAsset && scheme.compareRaw(it.version.id, latestAsset.version.id) == 0
         }
 
-        return AssetResolveResult.Success(listOf(latestAsset) + alternatives)
+        return CandidatesResult.Success(listOf(latestAsset) + alternatives)
     }
 
     private suspend fun resolveAssetFromRepo(repo: AssetRepo, path: String): RepoResult<ResolvedAsset> {
@@ -458,11 +577,13 @@ private sealed interface RepoResult<out T> {
     data class Failure(val kind: FailureKind, override val problem: RepoProblem?) : RepoResult<Nothing>
 }
 
-private sealed interface AssetResolveResult {
+private sealed interface CandidatesResult {
     /** @param candidates Repositories providing the resolved version, in priority order. */
-    data class Success(val candidates: List<ResolvedAsset>) : AssetResolveResult
-    data class Failure(val kind: FailureKind, val problems: List<RepoProblem>) : AssetResolveResult
+    data class Success(val candidates: List<ResolvedAsset>) : CandidatesResult
+    data class Failure(val kind: FailureKind, val problems: List<RepoProblem>) : CandidatesResult
 }
+
+private fun ResolvedAsset.toDescriptor() = AssetDescriptor(path = path, version = version.id, repoId = repo.id)
 
 private sealed interface VersionPick {
     data class Picked(val version: AssetVersion) : VersionPick

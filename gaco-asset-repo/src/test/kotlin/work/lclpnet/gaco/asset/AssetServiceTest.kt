@@ -673,8 +673,7 @@ class AssetServiceTest {
         val res = assertInstanceOf(AssetFetchResult.Success::class.java, service.get("maps/parkour/canyon", "map.txt"))
         res.data.close()
 
-        assertEquals("2", res.version)
-        assertEquals("advanced", res.repoId)
+        assertEquals(AssetDescriptor("maps/parkour/canyon", "2", "advanced"), res.asset)
     }
 
     @Test
@@ -684,7 +683,7 @@ class AssetServiceTest {
         val res = assertInstanceOf(AssetFetchResult.Success::class.java, service.get("maps/spleef/arena", "map.txt"))
         res.data.close()
 
-        assertEquals("advanced", res.repoId)
+        assertEquals("advanced", res.asset.repoId)
     }
 
     @Test
@@ -765,6 +764,152 @@ class AssetServiceTest {
     }
 
     @Test
+    fun resolve_returnsLatestVersionAmongRepos() = runTest {
+        // canyon v2 only exists in advanced
+        val service = service(repo(minimalRoot), repo(advancedRoot))
+
+        val res = service.resolve("maps/parkour/canyon")
+
+        assertEquals(AssetResolveResult.Success(AssetDescriptor("maps/parkour/canyon", "2", "advanced")), res)
+    }
+
+    @Test
+    fun resolve_sameVersion_firstRepoWins() = runTest {
+        val service = service(repo(minimalRoot), repo(advancedRoot), provides = mapOf("minecraft" to "26.3"))
+
+        val res = service.resolve("/maps/spleef/arena/")
+
+        assertEquals(AssetResolveResult.Success(AssetDescriptor("maps/spleef/arena", "2", "minimal")), res)
+    }
+
+    @Test
+    fun resolve_respectsLocks() = runTest {
+        val service = service(repo(minimalRoot), locks = listOf(AssetLock("maps/spleef/arena", "1")))
+
+        val res = service.resolve("maps/spleef/arena")
+
+        assertEquals(AssetResolveResult.Success(AssetDescriptor("maps/spleef/arena", "1", "minimal")), res)
+    }
+
+    @Test
+    fun resolve_failures() = runTest {
+        val service = service(repo(minimalRoot), repo(advancedRoot), provides = mapOf("minecraft" to "26.2"))
+
+        assertEquals(AssetResolveResult.AssetNotFound, service.resolve("maps/does_not_exist"))
+        assertInstanceOf(AssetResolveResult.InvalidPath::class.java, service.resolve("maps/../secret"))
+        assertInstanceOf(AssetResolveResult.NoCompatibleVersionFound::class.java, service.resolve("maps/maze"))
+
+        val unavailable = service(unreachableRepo()).resolve("maps/spleef/arena")
+        assertEquals(listOf("unreachable"), assertInstanceOf(AssetResolveResult.RepoUnavailable::class.java, unavailable).problems.map { it.repoId })
+
+        val locked = service(repo(minimalRoot), locks = listOf(AssetLock("maps/spleef/arena", "5"))).resolve("maps/spleef/arena")
+        assertInstanceOf(AssetResolveResult.LockedVersionUnavailable::class.java, locked)
+    }
+
+    @Test
+    fun descriptor_get_fetchesExactVersion() = runTest {
+        val service = service(repo(minimalRoot))
+
+        val res = service.get(AssetDescriptor("maps/spleef/arena", "1", "minimal"), "map.txt")
+
+        assertEquals("This is map 'arena', version 1", res.readText())
+    }
+
+    @Test
+    fun descriptor_get_ignoresLocks() = runTest {
+        val service = service(repo(minimalRoot), locks = listOf(AssetLock("maps/spleef/arena", "2")))
+
+        val res = service.get(AssetDescriptor("maps/spleef/arena", "1", "minimal"), "map.txt")
+
+        assertEquals("This is map 'arena', version 1", res.readText())
+    }
+
+    @Test
+    fun descriptor_get_reportsNormalizedDescriptor() = runTest {
+        val service = service(repo(minimalRoot))
+
+        val res = service.get(AssetDescriptor("/maps/spleef/arena/", "1", "minimal"), "map.txt")
+
+        val success = assertInstanceOf(AssetFetchResult.Success::class.java, res)
+        success.data.close()
+
+        assertEquals(AssetDescriptor("maps/spleef/arena", "1", "minimal"), success.asset)
+    }
+
+    @Test
+    fun descriptor_get_noFallbackToOtherRepos() = runTest {
+        // canyon v2 only exists in advanced
+        val service = service(repo(minimalRoot), repo(advancedRoot))
+
+        val res = service.get(AssetDescriptor("maps/parkour/canyon", "2", "minimal"), "map.txt")
+
+        assertEquals(AssetFetchResult.VersionNotFound, res)
+    }
+
+    @Test
+    fun descriptor_get_unknownRepo() = runTest {
+        val service = service(repo(minimalRoot))
+
+        val res = service.get(AssetDescriptor("maps/spleef/arena", "1", "does_not_exist"), "map.txt")
+
+        assertEquals(AssetFetchResult.RepoNotFound("does_not_exist"), res)
+    }
+
+    @Test
+    fun descriptor_get_missingAssetFileOrVersion() = runTest {
+        val service = service(repo(minimalRoot), repo(advancedRoot))
+
+        assertEquals(AssetFetchResult.AssetNotFound, service.get(AssetDescriptor("maps/maze", "1", "minimal"), "map.txt"))
+        assertEquals(AssetFetchResult.VersionNotFound, service.get(AssetDescriptor("maps/spleef/arena", "3", "minimal"), "map.txt"))
+        assertEquals(AssetFetchResult.FileNotFound, service.get(AssetDescriptor("maps/spleef/arena", "1", "minimal"), "missing.txt"))
+    }
+
+    @Test
+    fun descriptor_get_invalidPaths() = runTest {
+        val service = service(repo(minimalRoot))
+
+        for (descriptor in listOf(
+            AssetDescriptor("maps/../secret", "1", "minimal"),
+            AssetDescriptor("maps/spleef/arena", "1/../..", "minimal"),
+            AssetDescriptor("maps/spleef/arena", "..", "minimal"),
+            AssetDescriptor("maps/spleef/arena", "", "minimal"),
+        )) {
+            assertInstanceOf(AssetFetchResult.InvalidPath::class.java, service.get(descriptor, "map.txt"), descriptor.toString())
+        }
+
+        assertInstanceOf(AssetFetchResult.InvalidPath::class.java, service.get(AssetDescriptor("maps/spleef/arena", "1", "minimal"), "../../asset.yml"))
+    }
+
+    @Test
+    fun descriptor_get_failingRepo() = runTest {
+        val service = service(failingFilesRepo(minimalRoot), repo(minimalRoot, id = "minimal"))
+
+        val res = service.get(AssetDescriptor("maps/spleef/arena", "1", "failing_files"), "map.txt")
+
+        assertEquals(listOf("failing_files"), assertInstanceOf(AssetFetchResult.RepoUnavailable::class.java, res).problems.map { it.repoId })
+    }
+
+    @Test
+    fun descriptor_get_fetchesFurtherFilesOfResolvedVersion() = runTest {
+        // jungle v1 exists in both repos, but only minimal has the preview
+        val service = service(repo(minimalRoot), repo(advancedRoot))
+
+        val first = assertInstanceOf(AssetFetchResult.Success::class.java, service.get("maps/parkour/jungle", "map.txt"))
+        first.data.close()
+
+        assertEquals("Preview of map 'jungle' (only present in the minimal repo)", service.get(first.asset, "preview.txt").readText())
+    }
+
+    @Test
+    fun async_resolveAndGetByDescriptor() = runTest {
+        val service = service(repo(minimalRoot))
+
+        val resolved = assertInstanceOf(AssetResolveResult.Success::class.java, service.resolveAsync("maps/spleef/arena").join())
+
+        assertEquals("This is map 'arena', version 2", service.getAsync(resolved.asset, "map.txt").join().readText())
+    }
+
+    @Test
     fun closed_requestsFail() = runTest {
         val service = service(repo(minimalRoot))
         service.close()
@@ -773,6 +918,10 @@ class AssetServiceTest {
         assertInstanceOf(IllegalStateException::class.java, runCatching { service.getListing("maps/spleef") }.exceptionOrNull())
         assertThrows(IllegalStateException::class.java) { service.getAsync("maps/spleef/arena", "map.txt") }
         assertThrows(IllegalStateException::class.java) { service.getListingAsync("maps/spleef") }
+        assertInstanceOf(IllegalStateException::class.java, runCatching { service.resolve("maps/spleef/arena") }.exceptionOrNull())
+        assertInstanceOf(IllegalStateException::class.java, runCatching { service.get(AssetDescriptor("maps/spleef/arena", "1", "minimal"), "map.txt") }.exceptionOrNull())
+        assertThrows(IllegalStateException::class.java) { service.resolveAsync("maps/spleef/arena") }
+        assertThrows(IllegalStateException::class.java) { service.getAsync(AssetDescriptor("maps/spleef/arena", "1", "minimal"), "map.txt") }
 
         // closing again has no effect
         service.close()
@@ -783,6 +932,8 @@ class AssetServiceTest {
         assertEquals("AssetNotFound", AssetFetchResult.AssetNotFound.toString())
         assertEquals("FileNotFound", AssetFetchResult.FileNotFound.toString())
         assertEquals("AssetNotFound", AssetListingResult.AssetNotFound.toString())
+        assertEquals("AssetNotFound", AssetResolveResult.AssetNotFound.toString())
+        assertEquals("VersionNotFound", AssetFetchResult.VersionNotFound.toString())
     }
 
     private fun repo(root: Path, id: String = root.fileName.toString()) = AssetRepo(id, UriRepoTransport(root.toUri(), logger), logger)

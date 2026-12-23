@@ -48,6 +48,18 @@ internal fun assetPathError(path: String): String? {
     return null
 }
 
+/**
+ * Validates an asset version id, e.g. `2` or `1.0.0`.
+ * The version must be usable as a single path segment.
+ *
+ * @return A human-readable reason why the version is invalid, or `null` if it is valid.
+ */
+internal fun versionError(version: String): String? {
+    if ('/' in version) return "Version '$version' contains '/'"
+
+    return repoPathError(version)?.let { "Invalid version '$version': $it" }
+}
+
 private const val UNRESERVED = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~@"
 
 /**

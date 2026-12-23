@@ -18,6 +18,7 @@ The asset repository acts as a provider and registry of those assets.
 - a special "listing" asset exists, which collects a bunch of assets by their path (the listing is a normal asset itself, also versioned)
 - asset repo consumer api provides a way to merge listings from all configured repos (fetch listing asset from every repo, create combined list, dedup by asset path)
 - asset repo api provides a way to fetch an asset by path, returning the best matching asset version among all repos (see version matching below) -> Output as blob (stream of the file content)
+- the resolved asset version is reported as a descriptor (asset path, version, repository id). Consumers can resolve a descriptor without fetching a file, and fetch further files of exactly that version from that repository by descriptor. Fetching by descriptor skips version resolution: locks and `depends` constraints are not applied, and there is no fallback to other repositories
 - clients using the asset repo api can use a shared config to define which repositories to access, version locks for specific assets, asset exclusions from listings and additional provided versions for dependency constraints
 - asset cache needs to work per repository, instead of per asset because list assets
 - version resolution is dynamic and fully handled by the consumer, the asset repository only describes which assets and which versions are available
