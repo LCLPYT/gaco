@@ -159,7 +159,7 @@ sourceSets.create("testmod") {
 
 dependencies {
     implementation(libs.kibu.physics)
-    implementation(libs.fabric.language.kotlin)
+    localRuntime(libs.fabric.language.kotlin)
 }
 
 loom {

@@ -7,7 +7,7 @@ import com.charleskorn.kaml.*
  * Plain (unquoted) scalars are resolved according to the YAML 1.2 core schema,
  * quoted scalars are always kept as [String].
  */
-internal fun YamlNode.toKotlin(): Any? = when (this) {
+public fun YamlNode.toKotlin(): Any? = when (this) {
     is YamlNull -> null
     is YamlScalar -> if (plain) resolvePlainScalar(content) else content
     is YamlList -> items.map { it.toKotlin() }
