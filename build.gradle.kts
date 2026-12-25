@@ -198,6 +198,14 @@ sourceSets.create("testmod") {
 dependencies {
     implementation(libs.kibu.physics)
     localRuntime(libs.fabric.language.kotlin)
+
+    // ship the runtime libraries of gaco-asset-repo, as it is a non-loom project and cannot include them itself.
+    // include is not transitive, therefore the dependencies of kotaml have to be listed explicitly
+    include(libs.kotaml.jvm)
+    include(libs.snakeyaml.engine.kmp.jvm)
+    include(libs.okio.jvm)
+    include(libs.urlencoder.lib.jvm)
+    include(libs.commons.text)
 }
 
 loom {
