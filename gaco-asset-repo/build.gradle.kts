@@ -26,6 +26,7 @@ dependencies {
     implementation(libs.commons.text)
     implementation(libs.slf4j.api)
     testImplementation(libs.kotlinx.coroutines.test)
+    testRuntimeOnly(libs.sqlite.jdbc)
 
     // the version api of fabric-loader is used; it is provided at runtime in a fabric environment
     compileOnly(libs.fabric.loader)

@@ -19,6 +19,7 @@ mockito = "5.23.0"
 okio = "3.18.2"
 slf4j = "2.0.17"
 snakeyaml-engine-kmp = "5.0.0"
+sqlite-jdbc = "3.49.1.0+2025-07-12"
 urlencoder = "1.6.0"
 
 [plugins]
@@ -54,4 +55,5 @@ mockito-core = { module = "org.mockito:mockito-core", version.ref = "mockito" }
 okio-jvm = { module = "com.squareup.okio:okio-jvm", version.ref = "okio" }
 slf4j-api = { module = "org.slf4j:slf4j-api", version.ref = "slf4j" }
 snakeyaml-engine-kmp-jvm = { module = "it.krzeminski:snakeyaml-engine-kmp-jvm", version.ref = "snakeyaml-engine-kmp" }
+sqlite-jdbc = { module = "maven.modrinth:minecraft-sqlite-jdbc", version.ref = "sqlite-jdbc" }
 urlencoder-lib-jvm = { module = "net.thauvin.erik.urlencoder:urlencoder-lib-jvm", version.ref = "urlencoder" }
