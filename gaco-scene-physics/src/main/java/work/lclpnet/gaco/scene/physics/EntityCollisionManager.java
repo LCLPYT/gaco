@@ -5,6 +5,7 @@ import net.minecraft.world.entity.EntityDimensions;
 import net.minecraft.world.entity.Pose;
 import net.minecraft.world.level.Level;
 import work.lclpnet.gaco.core.api.EntityRef;
+import work.lclpnet.kibu.physics.impl.bullet.collision.body.ElementRigidBody;
 import work.lclpnet.kibu.physics.impl.bullet.collision.space.MinecraftSpace;
 import work.lclpnet.kibu.physics.impl.bullet.thread.PhysicsThread;
 import work.lclpnet.kibu.scheduler.api.TaskScheduler;
@@ -95,6 +96,9 @@ public class EntityCollisionManager {
             rigidBody.setKinematic(true);
             rigidBody.setMass(0);
             rigidBody.setEnableSleep(false);
+            rigidBody.setTerrainLoadingEnabled(false);
+            rigidBody.setBuoyancyType(ElementRigidBody.BuoyancyType.NONE);
+            rigidBody.setDragType(ElementRigidBody.DragType.NONE);
 
             lastPose = entity.getPose();
         }
